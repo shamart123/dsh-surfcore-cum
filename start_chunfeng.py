@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             db_path=str(db_path),
             scheduler=True,
             device_backend=args.device,
-            auto_connect=True,
+            auto_connect=False,
         )
         if args.clean_test_settings:
             if clean_test_settings(app):

@@ -2408,7 +2408,7 @@
       toast(r.error, "error");
       return;
     }
-    toast("设备已断开，自动重连已暂停；点「扫描设备」可重新连接");
+    toast("设备已断开；需要时点「扫描设备」可重新连接");
     await fetchSettings();
   }
 

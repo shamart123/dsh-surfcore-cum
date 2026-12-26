@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         mock=not args.no_mock,
         scheduler=True,
         device_backend=args.device,
-        auto_connect=True,
+        auto_connect=False,
     )
     host = "0.0.0.0" if args.share else "127.0.0.1"
     server = LocalServer(
