@@ -149,7 +149,12 @@ def main() -> int:
             raise SystemExit("bundled runtime is missing: " + str(RUNTIME_SOURCE))
         copy_tree(RUNTIME_SOURCE, runtime_target, RUNTIME_SOURCE, counter)
 
-    required = ["package.json", "index.js", "client.js", "cordis.patch.yml", "app/chunfeng_m5/main.py", "runtime/python/python.exe"]
+    required = [
+        "package.json", "index.js", "client.js", "cordis.patch.yml",
+        "app/chunfeng_m5/main.py", "runtime/python/python.exe",
+        "runtime/python/python312.zip",
+        "runtime/python/Lib/site-packages/winrt/windows/devices/bluetooth/genericattributeprofile/_table.pywinrt",
+    ]
     missing = [item for item in required if not io_path(staging / item).exists()]
     if missing:
         raise SystemExit("clean package missing required files: " + ", ".join(missing))

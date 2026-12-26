@@ -19,6 +19,8 @@ host.json
 dist/
 *.zip
 *.whl
+# The embedded CPython runtime needs its stdlib archive tracked in Git.
+!surfcore-extension/surfcore-chunfeng-carrier/plugins/surfcore/extensions/chunfeng-web/runtime/python/python312.zip
 tts-lab/
 
 # local screenshots/audio experiments and caches
