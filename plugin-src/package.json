@@ -1,0 +1,43 @@
+{
+  "name": "dsh-chunfeng",
+  "version": "0.1.0",
+  "description": "春风·伴侣的 DeepSeek Harness 插件入口：在侧边栏一键打开春风本机网页，并随包托管其本机服务与便携 Python 运行时。",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "dsh": "^0.3.0-rc.5"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "app",
+    "runtime",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "LICENSE",
+    "PRIVACY.md",
+    "THIRD-PARTY-NOTICES.md",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

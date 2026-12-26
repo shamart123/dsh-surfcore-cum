@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Chunfeng",
+    "description": "Open the local Chunfeng companion web app from the DSH sidebar, with its bundled Python service started automatically."
+  }
+}

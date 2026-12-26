@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chunfeng.local/contracts/test-vectors.schema.json",
+  "title": "春风第三阶段 · 核心状态机测试向量文件格式（v1）",
+  "description": "校验 test-vectors.json 的『壳』。向量里 message 是省略信封的 {type,payload}，turn.reply 的 payload 是模型输出；这两者由 tools/check_contracts.py 分别再按 protocol.schema.json / model-output.schema.json 校验。error_code 的取值不在这里重复抄枚举，脚本按 protocol.schema.json 的 error.payload.code 枚举核对。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "description", "defaults", "cases"],
+  "properties": {
+    "version": { "const": 1 },
+    "description": { "type": "string" },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caps", "device"],
+      "properties": {
+        "caps": { "$ref": "#/$defs/caps" },
+        "device": { "$ref": "#/$defs/device" }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/case" }
+    }
+  },
+  "$defs": {
+    "kind": { "enum": ["vibration", "suction", "rotation", "linear"] },
+    "caps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_level", "max_command_ms", "min_interval_ms", "session_cap_ms", "watchdog_ms", "cooldown_ms"],
+      "properties": {
+        "max_level": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "max_command_ms": { "type": "integer", "minimum": 1 },
+        "min_interval_ms": { "type": "integer", "minimum": 0 },
+        "session_cap_ms": { "type": "integer", "minimum": 1 },
+        "watchdog_ms": { "type": "integer", "minimum": 1 },
+        "cooldown_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "capsPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_level": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "max_command_ms": { "type": "integer", "minimum": 1 },
+        "min_interval_ms": { "type": "integer", "minimum": 0 },
+        "session_cap_ms": { "type": "integer", "minimum": 1 },
+        "watchdog_ms": { "type": "integer", "minimum": 1 },
+        "cooldown_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kinds"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "kinds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/kind" }
+        }
+      }
+    },
+    "state": {
+      "enum": ["idle", "connected", "active", "stopped", "cooldown"]
+    },
+    "expect": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "state": { "$ref": "#/$defs/state" },
+        "control_owner": { "enum": ["ai", "manual", null] },
+        "stop_reason": { "type": ["string", "null"] },
+        "stop_at": { "type": ["integer", "null"], "minimum": 0 },
+        "manual_resume_required": { "type": "boolean" },
+        "device_levels": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 100 }
+        },
+        "last_command": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "level", "duration_ms"],
+              "properties": {
+                "kind": { "$ref": "#/$defs/kind" },
+                "level": { "type": "integer", "minimum": 0, "maximum": 100 },
+                "duration_ms": { "type": "integer", "minimum": 1 }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "queue_empty": { "type": "boolean" },
+        "model_calls": { "type": "integer", "minimum": 0 },
+        "error_code": { "type": ["string", "null"] },
+        "audit_contains": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "session_started": { "type": "boolean" }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "initial", "steps", "expect"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "initial": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "device_connected"],
+          "properties": {
+            "state": { "$ref": "#/$defs/state" },
+            "device_connected": { "type": "boolean" },
+            "control_owner": { "enum": ["ai", "manual", null] },
+            "stop_reason": { "type": ["string", "null"] },
+            "stop_at": { "type": "integer", "minimum": 0 },
+            "elapsed_ms": { "type": "integer", "minimum": 0 },
+            "caps": { "$ref": "#/$defs/capsPatch" },
+            "hold_ai_intents": { "type": "boolean" }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["advance_ms", "event"],
+            "properties": {
+              "advance_ms": { "type": "integer", "minimum": 0 },
+              "event": {
+                "enum": [
+                  "device.connected",
+                  "device.disconnected",
+                  "message",
+                  "turn.reply",
+                  "ui.disconnected",
+                  "watchdog.timeout",
+                  "timer.session_cap",
+                  "timer.cooldown_end",
+                  "timer.tick",
+                  "stop.hotkey"
+                ]
+              },
+              "message": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "payload"],
+                "properties": {
+                  "type": { "type": "string", "minLength": 1 },
+                  "payload": { "type": "object" }
+                }
+              },
+              "payload": { "type": "object" }
+            }
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["after_step", "expect"],
+            "properties": {
+              "after_step": { "type": "integer", "minimum": 1 },
+              "expect": { "$ref": "#/$defs/expect" }
+            }
+          }
+        },
+        "expect": { "$ref": "#/$defs/expect" }
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+# local runtime data and user content
+data/
+data-backup-*/
+backups/
+install-backups/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+*.bak
+*.bak-*
+share-auth.json
+host.json
+
+# build artifacts (published separately as Release assets)
+dist/
+*.zip
+*.whl
+tts-lab/
+
+# local screenshots/audio experiments and caches
+docs/screenshots/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+node_modules/
+.venv/
+.DS_Store

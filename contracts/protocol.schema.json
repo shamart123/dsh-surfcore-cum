@@ -1,0 +1,271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chunfeng.local/contracts/protocol.schema.json",
+  "title": "春风第三阶段 · 界面 ↔ 核心 消息（v1）",
+  "description": "浏览器页面与本机核心服务之间的 WebSocket 消息。每条消息都套同一个信封 {v,type,id,ts,payload}；边传输边按本文件校验。错误用 error 消息，并可在信封里带 reply_to 指向请求的 id。",
+  "type": "object",
+  "required": ["v", "type", "id", "ts", "payload"],
+  "properties": {
+    "v": { "const": 1 },
+    "type": { "type": "string" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "ts": { "type": "integer", "minimum": 0 },
+    "reply_to": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "title": "客户端 → 核心：心跳",
+      "properties": {
+        "type": { "const": "ping" },
+        "payload": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "核心 → 客户端：心跳回应",
+      "properties": {
+        "type": { "const": "pong" },
+        "payload": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "客户端 → 核心：大按钮停止（界面只能发这一种停止来源）",
+      "properties": {
+          "type": { "const": "stop.request" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source"],
+          "properties": {
+            "source": { "const": "button" }
+          }
+        }
+      }
+    },
+    {
+    "title": "客户端 → 核心：发一条聊天消息（聊天文本永不自触发停止；停止只由页面停止按钮的 stop.request 触发）",
+      "properties": {
+        "type": { "const": "chat.send" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["text"],
+          "properties": {
+            "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+            "conversation_id": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    {
+      "title": "客户端 → 核心：开始一场运行",
+      "properties": {
+        "type": { "const": "session.start" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["controller"],
+          "properties": {
+            "controller": { "enum": ["ai", "manual"] }
+          }
+        }
+      }
+    },
+    {
+      "title": "客户端 → 核心：手动接管 / 还给 AI",
+      "properties": {
+        "type": { "const": "control.set" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["owner"],
+          "properties": {
+            "owner": { "enum": ["ai", "manual"] }
+          }
+        }
+      }
+    },
+    {
+      "title": "客户端 → 核心：手动恢复（只能从 stopped 使用）",
+      "properties": {
+        "type": { "const": "session.resume" },
+        "payload": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "客户端 → 核心：手动模式下发一条设备命令（同样受上限/间隔约束）",
+      "properties": {
+        "type": { "const": "manual.command" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "level", "duration_ms"],
+          "properties": {
+            "kind": { "enum": ["vibration", "suction", "rotation", "linear"] },
+            "level": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "duration_ms": { "type": "integer", "minimum": 1, "maximum": 600000 }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 客户端：完整状态快照（状态一变就广播）",
+      "properties": {
+        "type": { "const": "state.snapshot" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "control_owner", "stop", "session", "device", "caps"],
+          "properties": {
+            "state": {
+              "enum": ["idle", "connected", "active", "stopped", "cooldown"],
+              "description": "cooldown 仅为旧版本持久化数据兼容保留；新会话不会进入 cooldown"
+            },
+            "control_owner": { "enum": [null, "ai", "manual"] },
+            "stop": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["reason", "at", "manual_resume_required"],
+                  "properties": {
+                    "reason": {
+                      "enum": ["button", "watchdog", "device_lost", "system"]
+                    },
+                    "at": { "type": "integer", "minimum": 0 },
+                    "manual_resume_required": { "const": true }
+                  }
+                }
+              ]
+            },
+            "session": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "started_at", "cap_ms"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "started_at": { "type": "integer", "minimum": 0 },
+                    "cap_ms": { "type": "integer", "minimum": 1 }
+                  }
+                }
+              ]
+            },
+            "device": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["connected", "id", "name", "kinds"],
+                  "properties": {
+                    "connected": { "type": "boolean" },
+                    "id": { "type": ["string", "null"] },
+                    "name": { "type": ["string", "null"] },
+                    "kinds": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": { "enum": ["vibration", "suction", "rotation", "linear"] }
+                    }
+                  }
+                }
+              ]
+            },
+            "caps": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["max_level", "max_command_ms", "min_interval_ms", "session_cap_ms", "watchdog_ms", "cooldown_ms"],
+              "properties": {
+                "max_level": { "type": "integer", "minimum": 0, "maximum": 100 },
+                "max_command_ms": { "type": "integer", "minimum": 1 },
+                "min_interval_ms": { "type": "integer", "minimum": 0 },
+                "session_cap_ms": { "type": "integer", "minimum": 1, "description": "保留字段；会话到点不再停止设备" },
+                "watchdog_ms": { "type": "integer", "minimum": 1 },
+                "cooldown_ms": { "type": "integer", "minimum": 0, "description": "保留字段；运行时不进入冷却，手动恢复直接回到 connected" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 客户端：设备状态（连接、电量、当前输出、是否允许输出）",
+      "properties": {
+        "type": { "const": "device.state" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["connected", "id", "name", "kinds", "battery", "outputs", "armed", "last_error"],
+          "properties": {
+            "connected": { "type": "boolean" },
+            "id": { "type": ["string", "null"] },
+            "name": { "type": ["string", "null"] },
+            "kinds": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["vibration", "suction", "rotation", "linear"] }
+            },
+            "battery": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+            "outputs": {
+              "type": "object",
+              "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 100 }
+            },
+            "armed": { "type": "boolean" },
+            "last_error": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 客户端：一条对话消息（按 message_id 覆盖，text 是累积全文；final=true 表示完成）",
+      "properties": {
+        "type": { "const": "message" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["message_id", "role", "text", "final", "at"],
+          "properties": {
+            "message_id": { "type": "string", "minLength": 1 },
+            "role": { "enum": ["user", "assistant", "system"] },
+            "text": { "type": "string" },
+            "final": { "type": "boolean" },
+            "at": { "type": "integer", "minimum": 0 },
+            "voice_cue": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 客户端：出错",
+      "properties": {
+        "type": { "const": "error" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "enum": [
+                "device_not_connected",
+                "must_resume_first",
+                "invalid_state",
+                "not_stopped",
+                "not_active",
+                "not_manual_control",
+                "unsupported_capability",
+                "invalid_model_output",
+                "queue_full",
+                "internal_error"
+              ]
+            },
+            "message": { "type": "string", "minLength": 1, "maxLength": 500 }
+          }
+        }
+      }
+    }
+  ]
+}

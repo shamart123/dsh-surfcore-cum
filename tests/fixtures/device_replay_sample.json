@@ -1,0 +1,15 @@
+{
+  "backend": "mock",
+  "steps": [
+    { "ms": 0, "type": "hello", "payload": {} },
+    { "ms": 0, "type": "heartbeat", "payload": {} },
+    { "ms": 0, "type": "scan", "payload": {} },
+    { "ms": 0, "type": "connect", "payload": { "device_id": "mock-1" } },
+    { "ms": 0, "type": "heartbeat", "payload": {} },
+    { "ms": 0, "type": "arm", "payload": {} },
+    { "ms": 0, "type": "set", "payload": { "kind": "vibration", "level": 8, "duration_ms": 1000 } },
+    { "ms": 1200, "type": "heartbeat", "payload": {} },
+    { "ms": 0, "type": "stop_all", "payload": { "reason": "button" } },
+    { "ms": 0, "type": "shutdown", "payload": {} }
+  ]
+}

@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "description": "M3 事件队列契约向量：同一时间戳的批量事件必须让停止类事件先于其他事件生效。",
+  "defaults": {
+    "caps": {
+      "max_level": 20,
+      "max_command_ms": 3000,
+      "min_interval_ms": 700,
+      "session_cap_ms": 1200000,
+      "watchdog_ms": 2000,
+      "cooldown_ms": 1200000
+    },
+    "device": {
+      "id": "mock-1",
+      "name": "Mock",
+      "kinds": [
+        "vibration",
+        "suction"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "PRIO-01",
+      "title": "同一时间戳：session.start 先到、停止请求后到，停止仍先生效",
+      "initial": {
+        "state": "connected",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 1000,
+          "events": [
+            {
+              "event": "message",
+              "message": {
+                "type": "session.start",
+                "payload": {
+                  "controller": "ai"
+                }
+              }
+            },
+            {
+              "event": "message",
+              "message": {
+                "type": "stop.request",
+                "payload": {
+                  "source": "button"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "button",
+        "stop_at": 1000,
+        "session_started": false,
+        "error_code": "must_resume_first",
+        "audit_contains": [
+          "button"
+        ]
+      }
+    },
+    {
+      "id": "PRIO-02",
+      "title": "同一时间戳：切换手动先在 batch 中、停止请求在后，停止仍先生效",
+      "initial": {
+        "state": "active",
+        "device_connected": true,
+        "control_owner": "ai"
+      },
+      "steps": [
+        {
+          "advance_ms": 500,
+          "events": [
+            {
+              "event": "message",
+              "message": {
+                "type": "control.set",
+                "payload": {
+                  "owner": "manual"
+                }
+              }
+            },
+            {
+              "event": "message",
+              "message": {
+                "type": "stop.request",
+                "payload": {
+                  "source": "button"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "button",
+        "stop_at": 500,
+        "session_started": false,
+        "error_code": "not_active",
+        "audit_contains": [
+          "button"
+        ]
+      }
+    },
+    {
+      "id": "PRIO-03",
+      "title": "同一时间戳：开始命令先到、停止请求后到，停止仍先生效",
+      "initial": {
+        "state": "connected",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 700,
+          "events": [
+            {
+              "event": "message",
+              "message": {
+                "type": "session.start",
+                "payload": {
+                  "controller": "ai"
+                }
+              }
+            },
+            {
+              "event": "message",
+              "message": {
+                "type": "stop.request",
+                "payload": {
+                  "source": "button"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "button",
+        "stop_at": 700,
+        "session_started": false,
+        "error_code": "must_resume_first",
+        "audit_contains": [
+          "button"
+        ]
+      }
+    }
+  ]
+}

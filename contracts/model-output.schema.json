@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chunfeng.local/contracts/model-output.schema.json",
+  "title": "春风第三阶段 · 模型输出（一次对话回合，v1）",
+  "description": "AI 每回合只准返回这一个 JSON 对象：一句回话 + 最多 8 条设备意图，可选附带一个定性 stage（初起/靠近/升温/沉浸/回落）用于界面显示。不含停止指令、原始设备命令、上限或系统字段；停止设备只由用户按页面上的停止按钮触发。整条先按本文件校验：不合格整条不采用。合格后逐条过闸：强度由安全总督钳到 max_level、时长钳到 max_command_ms，再按 min_interval_ms 排队；设备不支持的种类只丢那一条（回话与其余合法意图照常），待发队列满时新到的命令逐条被拒。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reply", "device_intents"],
+  "properties": {
+    "reply": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "stage": {
+      "enum": ["初起", "靠近", "升温", "沉浸", "回落"]
+    },
+    "voice_cue": {
+      "type": ["string", "null"],
+      "enum": [
+        null,
+        "unit-hm-low",
+        "unit-ah-soft", "unit-ah-open", "unit-ah-long",
+        "unit-wu-soft",
+        "inhale-deep", "inhale-pant",
+        "exhale-soft", "exhale-short", "exhale-long", "exhale-hot",
+        "fore-01-soft-hum", "fore-02-soft-breath", "mid-07-hm-hm",
+        "gasp-01-soft-gasp", "intense-05-pant", "peak-01-release",
+        "after-01-satisfied-hm", "after-02-sigh"
+      ]
+    },
+    "device_intents": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "level", "duration_ms"],
+        "properties": {
+          "kind": { "enum": ["vibration", "suction", "rotation", "linear"] },
+          "level": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "duration_ms": { "type": "integer", "minimum": 1, "maximum": 600000 }
+        }
+      }
+    }
+  }
+}
