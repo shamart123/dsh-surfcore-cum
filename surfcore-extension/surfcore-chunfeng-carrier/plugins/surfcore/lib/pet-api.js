@@ -22,6 +22,8 @@ const HOST_FILE_VERSION = 1;
 const PET_BODY_LIMIT = 256 * 1024;
 /** 屏幕共看携带一帧图片，允许到约 6.5MB；画面只在内存里处理。 */
 const SCREEN_BODY_LIMIT = 6_500_000;
+/** 手动导入整段对话：Spring 侧限制约 60 万字符，这里给足 JSON 转义和 UTF-8 余量。 */
+const MEMORY_IMPORT_BODY_LIMIT = 4_000_000;
 
 /**
  * @param {object} opts
@@ -167,6 +169,30 @@ export function createPetApiService({ chat, purpose, petService, stateDir, curre
         return;
       }
       json(res, 200, { ok: true, carrier, removed });
+      return;
+    }
+    if (req.method === 'POST' && suffix === '/memory/import') {
+      let body = {};
+      try {
+        body = JSON.parse((await readBody(req, MEMORY_IMPORT_BODY_LIMIT)) || '{}');
+      } catch {
+        json(res, 400, { ok: false, error: '请求体不是合法 JSON' });
+        return;
+      }
+      if (typeof chat.importConversationMemory !== 'function') {
+        json(res, 501, { ok: false, error: '当前 SurfCore 插件不支持导入对话记忆，请重启 DSH 更新插件' });
+        return;
+      }
+      const carrier = String(body.carrier || '').toLowerCase() === 'chunfeng' ? 'chunfeng' : 'pet';
+      try {
+        const result = await chat.importConversationMemory({
+          carrier,
+          messages: Array.isArray(body.messages) ? body.messages : [],
+        });
+        json(res, result.ok ? 200 : 400, result);
+      } catch (error) {
+        json(res, 500, { ok: false, error: String(error?.message ?? error).slice(0, 200) || '导入记忆失败' });
+      }
       return;
     }
     // 目的机制（桌宠载体）的只读状态 / 预览 / 手动出发。

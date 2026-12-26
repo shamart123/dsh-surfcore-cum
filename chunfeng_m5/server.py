@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .app import ChunfengApp
+from .surfcore import SurfCoreError
 from .share import (
     ShareAccess,
     is_loopback_ip,
@@ -596,6 +597,29 @@ class ChunfengHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"error": "会话不存在"})
                 return
             self._send_json(200, {"ok": True, "count": count})
+            return
+        if path == "/api/memory/import-conversation":
+            conversation_id: int | None = None
+            if isinstance(data, dict) and data.get("conversation_id") is not None:
+                if not isinstance(data.get("conversation_id"), int):
+                    self._send_json(400, {"error": "conversation_id 必须是整数"})
+                    return
+                conversation_id = int(data["conversation_id"])
+            try:
+                result = app.import_conversation_memory(conversation_id)
+            except KeyError:
+                self._send_json(404, {"error": "会话不存在"})
+                return
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except SurfCoreError as exc:
+                self._send_json(502, {"error": str(exc)})
+                return
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(500, {"error": f"导入记忆失败：{str(exc)[:200]}"})
+                return
+            self._send_json(200, result)
             return
         if path == "/api/conversations":
             if not isinstance(data, dict):

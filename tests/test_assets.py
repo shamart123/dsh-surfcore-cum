@@ -68,12 +68,16 @@ class AssetTests(unittest.TestCase):
             "saveMemoryCardBtn",
             "resetMemoryCardBtn",
             "clearHistoryBtn",
+            "memoryImportBtn",
+            "memoryImportHint",
+            "memoryImportStatus",
         ):
             self.assertIn(f'id="{marker}"', index)
         for marker in (
             "renderMemoryContext",
             "/api/memories/update",
             "/api/history/clear",
+            "/api/memory/import-conversation",
             "/api/auth/status",
             "/api/auth/pair",
             "/api/share/info",

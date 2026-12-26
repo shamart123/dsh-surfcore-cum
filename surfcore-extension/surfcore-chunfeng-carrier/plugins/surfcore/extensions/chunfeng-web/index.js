@@ -125,6 +125,8 @@ function checkSurfCoreCompatibility(api) {
       ["sessionId", "pet-chat 未包含多会话 sessionId 能力"],
       ["/screen/chat", "pet-api 未包含屏幕共看路由"],
       ["/history/clear", "pet-api 未包含按会话清理历史路由"],
+      ["importConversationMemory", "pet-chat 未包含手动载入对话记忆能力"],
+      ["/memory/import", "pet-api 未包含手动载入对话记忆路由"],
     ];
     const missing = [];
     for (const [marker, label] of markers) {

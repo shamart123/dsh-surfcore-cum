@@ -1951,6 +1951,49 @@ class ChunfengApp:
         self._clear_surfcore_history(session_key)
         return count
 
+    def import_conversation_memory(self, conversation_id: int | None = None) -> dict[str, Any]:
+        """显式把指定分支的整条对话导入 SurfCore 记忆卡。
+
+        只读本机当前分支，不认识别人分支；不改任何会话、设备、dev_mode/no_memory 或已有记忆。
+        导入属于用户手动动作，因此 SurfCore 会绕过 noMemory 自动写入限制，但保持 noMemory 开启。
+        """
+        with self.lock:
+            conv_id = int(conversation_id if conversation_id is not None else self._active_conversation_id)
+            if self.store.get_conversation(conv_id) is None:
+                raise KeyError(conv_id)
+            rows = self.store.conversation_messages(conv_id)
+        messages: list[dict[str, Any]] = []
+        skipped = 0
+        chars = 0
+        limit_reached = False
+        for row in rows:
+            role = str(row.get("role") or "").lower()
+            text = str(row.get("text") or "").strip()
+            if role not in ("user", "assistant") or not text:
+                skipped += 1
+                continue
+            if limit_reached or len(messages) >= 5000 or chars + len(text) > 600000:
+                limit_reached = True
+                skipped += 1
+                continue
+            messages.append({"role": role, "text": text, "at": int(row.get("at") or 0)})
+            chars += len(text)
+        if not messages:
+            raise ValueError("当前分支没有可导入的用户/助手消息")
+        import_surfcore = getattr(self.surfcore_client, "import_memory", None)
+        if not callable(import_surfcore):
+            raise RuntimeError("当前 SurfCore 客户端不支持导入对话记忆")
+        result = import_surfcore(messages, "chunfeng")
+        return {
+            "ok": True,
+            "conversation_id": conv_id,
+            "messages": len(messages),
+            "skipped": skipped,
+            "added": int(result.get("added") or 0),
+            "events": int(result.get("events") or 0),
+            "no_memory": bool(self.store.get_setting("dev_mode", False)),
+        }
+
     # ------------------------------------------------------------------ M5.5 屏幕共看
     def _read_secret(self, key_enc: str) -> str:
         token = str(self.store.get_setting(key_enc, "") or "")

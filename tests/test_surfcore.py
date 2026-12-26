@@ -102,6 +102,23 @@ class FakeSurfCoreHandler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if self.path == "/dsh-surfcore/pet-api/memory/import":
+            if body.get("carrier") != "chunfeng" or not isinstance(body.get("messages"), list):
+                self._json(400, {"ok": False, "error": "bad import payload"})
+                return
+            messages = body["messages"]
+            self._json(
+                200,
+                {
+                    "ok": True,
+                    "messages": len(messages),
+                    "skipped": 0,
+                    "events": len(messages) * 2,
+                    "added": len(messages),
+                    "noMemory": True,
+                },
+            )
+            return
         self._json(404, {"ok": False, "error": "not found"})
 
 
@@ -415,6 +432,53 @@ class SurfCoreTests(unittest.TestCase):
         finally:
             release.set()
             app.shutdown()
+
+    def test_client_and_app_import_full_current_branch_memory_keeps_dev_mode(self) -> None:
+        app = ChunfengApp(
+            db_path=":memory:",
+            scheduler=False,
+            now_ms=1000,
+            clock=lambda: 1000,
+            surfcore_client=self.client,
+        )
+        try:
+            app.store.set_setting("dev_mode", True)
+            first = app.create_conversation("导入分支")
+            first_id = int(first["id"])
+            app.select_conversation(first_id)
+            app.store.add_message("u1", "user", "第一句", 1001, first_id)
+            app.store.add_message("a1", "assistant", "回你一句", 1002, first_id)
+            app.store.add_message("s1", "system", "系统提示不进记忆", 1003, first_id)
+            second = app.create_conversation("不要导入")
+            second_id = int(second["id"])
+            app.store.add_message("u2", "user", "别的分支", 1004, second_id)
+
+            result = app.import_conversation_memory(first_id)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["messages"], 2)
+            self.assertEqual(result["skipped"], 1)
+            self.assertEqual(result["added"], 2)
+            self.assertTrue(result["no_memory"])
+            self.assertTrue(app.store.get_setting("dev_mode", True))
+            imports = [
+                item[2] for item in FakeSurfCoreHandler.requests
+                if item[0] == "POST" and item[1].endswith("/memory/import")
+            ]
+            self.assertEqual(len(imports), 1)
+            self.assertEqual(imports[0]["carrier"], "chunfeng")
+            self.assertEqual(
+                imports[0]["messages"],
+                [
+                    {"role": "user", "text": "第一句", "at": 1001},
+                    {"role": "assistant", "text": "回你一句", "at": 1002},
+                ],
+            )
+        finally:
+            app.shutdown()
+
+    def test_client_import_memory_reports_surfcore_error(self) -> None:
+        with self.assertRaises(SurfCoreError):
+            self.client.import_memory([{"role": "user", "text": "x", "at": 1}], "pet")
 
 
 if __name__ == "__main__":

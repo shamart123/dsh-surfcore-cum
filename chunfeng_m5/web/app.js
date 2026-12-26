@@ -1589,6 +1589,8 @@
         return;
       }
       applyConversationsPayload(r.data);
+      const importStatus = document.getElementById("memoryImportStatus");
+      if (importStatus) importStatus.textContent = "";
       state.messages.clear();
       renderMessages();
       const loaded = await loadConversationHistory(conversationId);
@@ -3046,6 +3048,39 @@
         return;
       }
       toast($("setDevMode").checked ? "开发管理员模式已开启：不写入 SurfCore 记忆卡" : "开发管理员模式已关闭");
+    });
+    $("memoryImportBtn").addEventListener("click", async () => {
+      const button = $("memoryImportBtn");
+      const status = $("memoryImportStatus");
+      if (!state.activeConversationId) {
+        status.textContent = "还没有可导入的当前分支。";
+        return;
+      }
+      const current = state.conversations.find((c) => Number(c.id) === Number(state.activeConversationId));
+      const title = current && current.title ? current.title : "当前分支";
+      if (!window.confirm(`把当前分支「${title}」的整条对话载入 SurfCore 记忆卡？\n\n只处理当前分支，不改开发模式和自动记忆开关；导入后内容会进入长期记忆。`)) return;
+      button.disabled = true;
+      status.textContent = "正在导入，请稍候……";
+      try {
+        const r = await postDeviceJson("/api/memory/import-conversation", {
+          conversation_id: Number(state.activeConversationId),
+        });
+        if (!r.ok) {
+          status.textContent = `导入失败：${r.error}`;
+          toast(`导入记忆失败：${r.error}`, "error");
+          return;
+        }
+        const d = r.data || {};
+        const skipped = Number(d.skipped || 0) > 0 ? `，跳过 ${d.skipped} 条系统或超限消息` : "";
+        const devMode = d.no_memory ? "开发管理员模式保持开启，后续新聊天仍不会自动写入记忆" : "开发管理员模式未开启";
+        status.textContent = `已导入 ${Number(d.messages || 0)} 条对话消息，新增 ${Number(d.added || 0)} 条记忆${skipped}。${devMode}。`;
+        toast("已把当前分支载入记忆卡");
+      } catch (error) {
+        status.textContent = `导入失败：${error}`;
+        toast(`导入记忆失败：${error}`, "error");
+      } finally {
+        button.disabled = false;
+      }
     });
     $("setAiSensitivity").addEventListener("input", () => {
       $("setAiSensitivityLabel").textContent = aiSensitivityLabel($("setAiSensitivity").value);

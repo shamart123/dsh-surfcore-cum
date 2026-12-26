@@ -35,8 +35,8 @@ LIB_FILES = [
 ]
 EXTENSION_REL = Path("plugins/surfcore/extensions/chunfeng-web")
 REQUIRED_MARKERS = {
-    "plugins/surfcore/lib/pet-chat.js": ["carrier === 'chunfeng'", "voice_cue", "sessionId"],
-    "plugins/surfcore/lib/pet-api.js": ["/screen/chat", "/history/clear"],
+    "plugins/surfcore/lib/pet-chat.js": ["carrier === 'chunfeng'", "voice_cue", "sessionId", "importConversationMemory"],
+    "plugins/surfcore/lib/pet-api.js": ["/screen/chat", "/history/clear", "/memory/import"],
 }
 
 

@@ -567,6 +567,26 @@ class AppStore:
                 for row in rows
             ]
 
+    def conversation_messages(self, conversation_id: int | None = None) -> list[dict[str, Any]]:
+        """按时间顺序返回指定分支的全部消息（不受 recent_messages 的 500 条上限影响）。"""
+        conv = int(conversation_id) if conversation_id is not None else self.conversation_id()
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT message_id, role, text, at_ms FROM messages WHERE conversation_id=? ORDER BY id ASC",
+                (conv,),
+            ).fetchall()
+            return [
+                {
+                    "message_id": row["message_id"],
+                    "conversation_id": conv,
+                    "role": row["role"],
+                    "text": row["text"],
+                    "final": True,
+                    "at": row["at_ms"],
+                }
+                for row in rows
+            ]
+
     def clear_messages(self) -> int:
         """删除全部历史消息；人设、设置、记忆与设备状态不受影响。"""
         with self._lock:

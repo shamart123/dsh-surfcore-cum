@@ -22,7 +22,7 @@ import crypto from 'node:crypto';
 import { sliceHead, wellFormed } from '../../../src/safe-text.js';
 import { readBiliConfig, readQqConfig, readUnified, writeJsonAtomic } from './store.js';
 import { resolvePersonaFile } from './persona.js';
-import { memoryCardPromptBlock } from './memory-card.js';
+import { memoryCardPromptBlock, runMemoryCardMaintenance } from './memory-card.js';
 import { activeMemoryPaths, readCurrentCharacter, readPersonaLayerText } from '../../../src/character-persona.js';
 import { buildPersonaIdentity, personaNameFromCard } from '../../../src/persona-identity.js';
 import { composePersonaLayers } from '../../../src/persona-layers.js';
@@ -591,6 +591,82 @@ export function createPetChatService({ ctx, stateDir, pluginLog = () => {}, toke
     lastChatByCarrier.delete(c);
     lastProactiveByCarrier.delete(c);
     return removed;
+  }
+
+  /**
+   * 用户手动把 Spring 当前分支的整段对话导入 SurfCore 记忆卡。
+   *
+   * 这是显式动作，必须绕过 noMemory（开发管理员模式）才能工作；但不改
+   * noMemory 状态、不改自动记忆开关，也不动现有记忆。事件格式与正常
+   * rememberEvents 完全一致，交给记忆卡自己的去重（date+senderId+text）
+   * 和衰减规则处理，重复点击不会重复写入同一天的相同记忆。
+   */
+  async function importConversationMemory({ messages = [], carrier = 'chunfeng' } = {}) {
+    const c = normalizeCarrier(carrier);
+    if (!Array.isArray(messages) || !messages.length) {
+      return { ok: false, error: '当前对话没有可导入的消息' };
+    }
+    const s = settings();
+    if (!s?.chat?.remember) {
+      return { ok: false, error: 'SurfCore 的记忆功能当前已关闭（记忆写入开关未开启），无法导入' };
+    }
+    const unified = unifiedConfig();
+    const cardEnabled = unified?.memoryCard?.enabled !== false;
+    const vectorEnabled = unified?.vectorMemory?.enabled !== false;
+    if (!cardEnabled && !vectorEnabled) {
+      return { ok: false, error: 'SurfCore 的记忆卡和向量记忆都已关闭，无法导入' };
+    }
+    const role = roleInfo();
+    const roleName = String(role?.name || '').trim() || '角色';
+    const events = [];
+    let validMessages = 0;
+    let skipped = 0;
+    const accepted = messages.slice(0, 5000);
+    if (messages.length > accepted.length) skipped += messages.length - accepted.length;
+    for (const item of accepted) {
+      if (!item || typeof item !== 'object') { skipped += 1; continue; }
+      const who = String(item.role || '').toLowerCase();
+      const text = String(item.text ?? '').trim();
+      if (!text) { skipped += 1; continue; }
+      let at = Number(item.at);
+      if (!Number.isFinite(at) || at <= 0) at = Date.now();
+      at = Math.trunc(at);
+      if (who === 'user') {
+        events.push(...buildPetMemoryEvents({ userText: text, at, carrier: c }));
+        validMessages += 1;
+      } else if (who === 'assistant') {
+        events.push(...buildPetMemoryEvents({ replyText: text, at, roleName, carrier: c }));
+        validMessages += 1;
+      } else {
+        skipped += 1;
+      }
+    }
+    if (!validMessages || !events.length) {
+      return { ok: false, error: '当前对话没有可导入的用户/助手消息' };
+    }
+    // 显式导入：绕过 noMemory（isNoMemory）但不修改它；仍由 rememberEvents 尝试写入；
+    // 这里直接调用其底层逻辑需要保持对 settings().chat.remember 的检查已通过。
+    const imported = rememberEvents(events);
+    if (!imported) {
+      return { ok: false, error: '写入 SurfCore 记忆收件箱失败，请稍后重试' };
+    }
+    let maintenance = null;
+    try {
+      maintenance = await runMemoryCardMaintenance();
+    } catch (error) {
+      pluginLog('[pet-chat] 导入记忆后维护失败：', String(error?.message ?? error).slice(0, 160));
+    }
+    return {
+      ok: true,
+      carrier: c,
+      messages: validMessages,
+      skipped,
+      events: imported,
+      added: Number(maintenance?.addedPet ?? 0),
+      card: cardEnabled,
+      vector: vectorEnabled,
+      noMemory: isNoMemory(c),
+    };
   }
 
   function appendMessage(history, message) {
@@ -1639,6 +1715,7 @@ export function createPetChatService({ ctx, stateDir, pluginLog = () => {}, toke
     proactive,
     history: historyPayload,
     clearHistory,
+    importConversationMemory,
     poll,
     notePresence,
     online,

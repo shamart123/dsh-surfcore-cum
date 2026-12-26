@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/assets/icon-spring.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/assets/icon-spring.ico">
   <link rel="apple-touch-icon" href="/static/assets/icon-spring-192.png">
-<link rel="stylesheet" href="/static/styles.css?rev=20261226-review">
+<link rel="stylesheet" href="/static/styles.css?rev=20261226-memory-import">
 </head>
 <body>
   <div id="pairGate" class="age-gate pair-gate hidden" role="dialog" aria-modal="true" aria-labelledby="pairTitle">
@@ -367,6 +367,9 @@
             <div class="model-form">
               <label class="check-row"><input id="setDevMode" type="checkbox"> 测试时不写入 SurfCore 记忆卡（不记长期记忆、亲密事件和屏幕摘要）</label>
               <p class="muted">用于验收和实验，避免测试内容污染长期记忆；本轮聊天上下文仍保留。已有记忆不会被清除，正式陪聊前请关闭。</p>
+              <button id="memoryImportBtn" class="secondary-btn" type="button">把当前分支整条对话载入记忆卡</button>
+              <p class="muted" id="memoryImportHint">只处理当前打开的分支，把其中的用户/角色对话一次性写入 SurfCore 记忆卡；不会改变开发模式、自动记忆开关，也不会动已有记忆或其他分支。重复导入由 SurfCore 按内容去重。导入后这段内容会进入长期记忆，未来可能被回忆起。</p>
+              <p class="muted" id="memoryImportStatus" role="status" aria-live="polite"></p>
             </div>
           </section>
           <section>
@@ -626,7 +629,7 @@
   </div>
 
   <script src="/static/js/device-tools.js?rev=20261225-adapters"></script>
-  <script src="/static/app.js?rev=20261226-review"></script>
+  <script src="/static/app.js?rev=20261226-memory-import"></script>
   <script src="/static/ambient.js?rev=20261223-ambient-175"></script>
 </body>
 </html>

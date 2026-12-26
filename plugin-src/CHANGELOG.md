@@ -19,6 +19,7 @@
 - 脱敏诊断导出：设备抽屉/设置页一键导出 `chunfeng-device-diagnostics-*.json`，隐藏设备地址、用户路径、账号与长数字，不含聊天、记忆与密钥。
 - 虚拟设备回放工具 `tools/device_replay.py`，用于无硬件复现设备事件流。
 - 文档与 CI：`docs/ARCHITECTURE.md`、`docs/SAFETY-STATE-MACHINE.md`、`docs/EVENT-PROTOCOL.md`；GitHub Actions 跑单测 + 前端冒烟 + 打包 + 卫生检查，tag 推送自动发布 Release 并附 SHA256。
+- 手动把当前分支整条对话载入 SurfCore 记忆卡：设置 →「开发管理员模式」新增按钮；显式导入绕过测试期自动记忆抑制但保留开发管理员开关，按原始时间戳/发送者/文本去重，只处理当前分支。
 
 ### 修复/加固
 

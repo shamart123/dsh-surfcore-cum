@@ -240,6 +240,29 @@ class SurfCoreClient:
             "removed": int(result.get("removed") or 0),
         }
 
+    def import_memory(self, messages: list[dict[str, Any]], carrier: str = "chunfeng") -> dict[str, Any]:
+        """把一段对话显式写入 SurfCore 记忆卡；失败抛 SurfCoreError，由界面展示明确原因。"""
+        host = self.host()
+        if not host:
+            raise SurfCoreError(f"未发现 SurfCore（{self.host_path}）")
+        result = self._request(
+            "POST",
+            host,
+            "/memory/import",
+            {"carrier": carrier, "messages": messages},
+            timeout=max(float(self.status_timeout), 30.0),
+        )
+        if result.get("ok") is not True:
+            raise SurfCoreError(f"SurfCore 导入记忆失败：{result.get('error') or '未知错误'}"[:300])
+        return {
+            "ok": True,
+            "messages": int(result.get("messages") or 0),
+            "skipped": int(result.get("skipped") or 0),
+            "events": int(result.get("events") or 0),
+            "added": int(result.get("added") or 0),
+            "no_memory": bool(result.get("noMemory")),
+        }
+
     def peek_status(self) -> dict[str, Any] | None:
         """只读已缓存的状态，不发起网络请求；供锁内展示与描述使用。"""
         return self._status_cache
