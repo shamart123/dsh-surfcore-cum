@@ -47,8 +47,9 @@ jobs:
           PYTHONPATH=tools python - <<'PY'
           from pathlib import Path
           import package_hygiene
-          for p in (Path("dist/chunfeng-public-release-draft.zip"), Path("dist/dsh-chunfeng-0.1.0.zip")):
-              if not p.exists():
+          artifacts = [Path("dist/chunfeng-public-release-draft.zip"), *sorted(Path("dist").glob("dsh-chunfeng-*.zip"))]
+          for p in artifacts:
+              if not p.is_file():
                   raise SystemExit(f"missing build artifact: {p}")
               package_hygiene.assert_clean_zip(p)
           print("hygiene ok")
@@ -56,8 +57,9 @@ jobs:
 
       - name: SHA256
         run: |
+          VERSION=$(python -c "import json; print(json.load(open('plugin-src/package.json', encoding='utf-8'))['version'])")
           sha256sum dist/chunfeng-public-release-draft.zip > dist/chunfeng-public-release-draft.zip.sha256
-          sha256sum dist/dsh-chunfeng-0.1.0.zip > dist/dsh-chunfeng-0.1.0.zip.sha256
+          sha256sum "dist/dsh-chunfeng-${VERSION}.zip" > "dist/dsh-chunfeng-${VERSION}.zip.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -65,6 +67,6 @@ jobs:
           path: |
             dist/chunfeng-public-release-draft.zip
             dist/chunfeng-public-release-draft.zip.sha256
-            dist/dsh-chunfeng-0.1.0.zip
-            dist/dsh-chunfeng-0.1.0.zip.sha256
+            dist/dsh-chunfeng-*.zip
+            dist/dsh-chunfeng-*.zip.sha256
           if-no-files-found: error

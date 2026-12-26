@@ -27,10 +27,13 @@ jobs:
 
       - name: Collect and checksum artifacts
         run: |
-          sha256sum dist/chunfeng-public-release-draft.zip > dist/chunfeng-public-release-draft.zip.sha256
-          sha256sum dist/dsh-chunfeng-0.1.0.zip > dist/dsh-chunfeng-0.1.0.zip.sha256
-          cat dist/chunfeng-public-release-draft.zip.sha256
-          cat dist/dsh-chunfeng-0.1.0.zip.sha256
+          VERSION=$(python -c "import json; print(json.load(open('plugin-src/package.json', encoding='utf-8'))['version'])")
+          ASSET="chunfeng-public-release-${{ github.ref_name }}.zip"
+          cp dist/chunfeng-public-release-draft.zip "dist/${ASSET}"
+          sha256sum "dist/${ASSET}" "dist/dsh-chunfeng-${VERSION}.zip" > dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
+          echo "RELEASE_ASSET=${ASSET}" >> "$GITHUB_ENV"
+          echo "PLUGIN_ASSET=dsh-chunfeng-${VERSION}.zip" >> "$GITHUB_ENV"
 
       - name: Publish release
         env:
@@ -38,8 +41,8 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \
+            --title "春风·伴侣 ${{ github.ref_name }}" \
             --generate-notes \
-            dist/chunfeng-public-release-draft.zip \
-            dist/chunfeng-public-release-draft.zip.sha256 \
-            dist/dsh-chunfeng-0.1.0.zip \
-            dist/dsh-chunfeng-0.1.0.zip.sha256
+            "dist/${RELEASE_ASSET}" \
+            "dist/${PLUGIN_ASSET}" \
+            dist/SHA256SUMS.txt

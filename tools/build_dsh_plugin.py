@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import json
 import os
 import shutil
 import zipfile
@@ -107,8 +108,12 @@ def main() -> int:
         zip_path = Path(args.out).resolve()
         dist = zip_path.parent
     else:
+        package = json.loads((source / "package.json").read_text(encoding="utf-8"))
+        version = str(package.get("version") or "").strip()
+        if not version:
+            raise SystemExit("source package.json has no version")
         dist = Path(args.dist).resolve() if args.dist else ROOT / "dist"
-        zip_path = dist / "dsh-chunfeng-0.1.0.zip"
+        zip_path = dist / f"dsh-chunfeng-{version}.zip"
     if not (source / "package.json").is_file():
         raise SystemExit(f"source is not a plugin package: {source}")
     dist.mkdir(parents=True, exist_ok=True)

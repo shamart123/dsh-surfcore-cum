@@ -1,7 +1,7 @@
 {
   "id": "chunfeng-bridge",
   "name": "春风桥（人格/记忆只读）",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "把 SurfCore 当前角色的人设卡、记忆卡 prompt 与快照以只读方式写给本机春风应用；默认关闭，不改 SurfCore 对话流程。",
   "entry": "index.js",
   "enabled": false,
