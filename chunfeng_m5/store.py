@@ -546,6 +546,16 @@ class AppStore:
                     )
             self.conn.commit()
 
+    def update_message_text(self, message_id: str, text: str) -> bool:
+        """把一条已保存消息的文本改成实际显示的部分（连续通话硬打断时使用）。"""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE messages SET text=? WHERE message_id=?",
+                (str(text or ""), str(message_id)),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
     def recent_messages(self, limit: int = 50, conversation_id: int | None = None) -> list[dict[str, Any]]:
         conv = int(conversation_id) if conversation_id is not None else self.conversation_id()
         safe_limit = max(1, min(int(limit), 500))

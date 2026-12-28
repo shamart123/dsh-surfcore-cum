@@ -13,6 +13,9 @@
     foundDevices: [],
     caps: { max_level: 20, max_command_ms: 3000, min_interval_ms: 700, watchdog_ms: 2000 },
     messages: new Map(),
+    messageNodes: new Map(),
+    messageRenderFrame: 0,
+    pendingMessageIds: new Set(),
     raw: [],
     conversations: [],
     activeConversationId: null,
@@ -30,7 +33,15 @@
     persona: { display_name: "大肥鱼" },
     theme: null,
     portrait: "placeholder",
-  voice: { recognition: null, active: false, baseText: "", finalText: "", lastText: "" },
+    voice: { recognition: null, active: false, baseText: "", finalText: "", lastText: "" },
+    call: {
+      active: false,
+      recognition: null,
+      restartTimer: null,
+      finalBuffer: "",
+      speaking: false,
+      interruptPromise: null,
+    },
     screen: {
       status: "off",
       reason: "",
@@ -375,6 +386,7 @@
     badge.classList.toggle("online", online);
     badge.classList.toggle("offline", !online);
     badge.querySelector("span").textContent = online ? "本机服务在线" : "本机服务离线";
+    if (!online && state.call.active) stopCall({ silent: true, offline: true });
     if (!online) stopManualKeepalive(false);
     applyOfflineControls(!online);
     renderSafetyStrip(state.snapshot);
@@ -384,7 +396,7 @@
 
   function applyOfflineControls(offline) {
     document.body.classList.toggle("service-offline", offline);
-    for (const id of ["startAiBtn", "startManualBtn", "resumeBtn", "chatResumeBtn", "manualApplyBtn", "stopBtn"]) {
+    for (const id of ["startAiBtn", "startManualBtn", "resumeBtn", "chatResumeBtn", "manualApplyBtn", "stopBtn", "callBtn"]) {
       const el = $(id);
       if (el) el.disabled = offline;
     }
@@ -486,6 +498,8 @@
       setOnline(true);
       startPing();
       reconcileState();
+      // 页面刷新/重连后，服务端的连续对话状态以当前页面为准（默认未开启）。
+      postDeviceJson("/api/call/mode", { enabled: false });
     };
     ws.onclose = () => {
       state.connectionClosed = true;
@@ -555,8 +569,15 @@
         && state.activeConversationId !== null && Number(p.conversation_id) !== Number(state.activeConversationId)) {
         return;
       }
-      if (p && p.message_id) state.messages.set(p.message_id, p);
-      renderMessages();
+      if (p && p.role === "assistant" && p.streaming) {
+        state.call.speaking = !p.final;
+      }
+      if (p && p.message_id) {
+        state.messages.set(p.message_id, p);
+        scheduleMessageRender(p.message_id);
+      } else {
+        renderMessages();
+      }
       return;
     }
     if (msg.type === "error") {
@@ -1666,30 +1687,113 @@
     return wsSend("chat.send", chatPayload(text));
   }
 
+  function messageDisplayText(msg) {
+    return msg.text || (
+      msg.streaming ? (msg.final ? "（回复被打断）" : "正在输入…") : ""
+    );
+  }
+
+  function updateMessageElement(el, msg) {
+    const tag = el._msgTag;
+    const label = msg.role === "assistant" ? state.persona.display_name || "大肥鱼" : "你";
+    if (tag && tag.textContent !== label) tag.textContent = label;
+    const textNode = el._msgText;
+    if (textNode && textNode.nodeValue !== messageDisplayText(msg)) {
+      textNode.nodeValue = messageDisplayText(msg);
+    }
+    const caret = el._msgCaret;
+    if (caret) {
+      caret.style.display = msg.role === "assistant" && msg.streaming && !msg.final ? "inline-block" : "none";
+    }
+  }
+
+  function buildMessageElement(msg) {
+    const el = document.createElement("div");
+    el.className = `msg ${msg.role || "assistant"}`;
+    el.dataset.messageId = String(msg.message_id || "");
+    if (msg.role === "assistant" || msg.role === "user") {
+      const tag = document.createElement("span");
+      tag.className = "role-tag";
+      el._msgTag = tag;
+      el.appendChild(tag);
+    }
+    const text = document.createElement("div");
+    const textNode = document.createTextNode("");
+    text.appendChild(textNode);
+    el._msgText = textNode;
+    if (msg.role === "assistant") {
+      const caret = document.createElement("span");
+      caret.className = "stream-caret";
+      caret.setAttribute("aria-hidden", "true");
+      text.appendChild(caret);
+      el._msgCaret = caret;
+    }
+    el.appendChild(text);
+    updateMessageElement(el, msg);
+    return el;
+  }
+
+  function syncMessageElement(msg) {
+    const box = $("messages");
+    if (!box || !msg || !msg.message_id) return;
+    const key = String(msg.message_id);
+    let el = state.messageNodes.get(key);
+    if (!el || !el.isConnected) {
+      const keys = Array.from(state.messages.keys());
+      if (String(keys[keys.length - 1] || "") !== key) {
+        renderMessages();
+        return;
+      }
+      const empty = box.querySelector(".msg-empty");
+      if (empty) empty.remove();
+      el = buildMessageElement(msg);
+      state.messageNodes.set(key, el);
+      box.appendChild(el);
+      return;
+    }
+    updateMessageElement(el, msg);
+  }
+
+  function scheduleMessageRender(messageId) {
+    state.pendingMessageIds.add(messageId);
+    if (state.messageRenderFrame) return;
+    state.messageRenderFrame = requestAnimationFrame(() => {
+      state.messageRenderFrame = 0;
+      const box = $("messages");
+      const pending = Array.from(state.pendingMessageIds);
+      state.pendingMessageIds.clear();
+      if (!box) return;
+      const wasNearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+      for (const id of pending) {
+        const msg = state.messages.get(id);
+        if (msg) syncMessageElement(msg);
+      }
+      if (wasNearBottom) box.scrollTop = box.scrollHeight;
+    });
+  }
+
   function renderMessages() {
     const box = $("messages");
     const wasNearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    box.innerHTML = "";
+    if (state.messageRenderFrame) {
+      cancelAnimationFrame(state.messageRenderFrame);
+      state.messageRenderFrame = 0;
+    }
+    state.pendingMessageIds.clear();
+    state.messageNodes.clear();
+    const fragment = document.createDocumentFragment();
     if (state.messages.size === 0) {
       const empty = document.createElement("div");
-      empty.className = "msg system";
-    empty.textContent = "还没有对话。先在右上角「设备控制」里连接设备并开始，或者直接在这里打字聊天。\n按右下角红色「停止」按钮会立即停下设备，但不会打断聊天。";
-      box.appendChild(empty);
+      empty.className = "msg system msg-empty";
+      empty.textContent = "还没有对话。先在右上角「设备控制」里连接设备并开始，或者直接在这里打字聊天。\n按右下角红色「停止」按钮会立即停下设备，但不会打断聊天。";
+      fragment.appendChild(empty);
     }
     for (const msg of state.messages.values()) {
-      const el = document.createElement("div");
-      el.className = `msg ${msg.role || "assistant"}`;
-      const text = document.createElement("div");
-      if (msg.role === "assistant" || msg.role === "user") {
-        const tag = document.createElement("span");
-        tag.className = "role-tag";
-        tag.textContent = msg.role === "assistant" ? state.persona.display_name || "大肥鱼" : "你";
-        el.appendChild(tag);
-      }
-      text.textContent = msg.text || "";
-      el.appendChild(text);
-      box.appendChild(el);
+      const el = buildMessageElement(msg);
+      if (msg.message_id) state.messageNodes.set(String(msg.message_id), el);
+      fragment.appendChild(el);
     }
+    box.replaceChildren(fragment);
     if (wasNearBottom) box.scrollTop = box.scrollHeight;
   }
 
@@ -2501,6 +2605,10 @@
   function startVoice() {
     const voice = state.voice;
     if (voice.active) return;
+    if (state.call.active) {
+      toast("连续对话中已自动收音，不需要按住说");
+      return;
+    }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
       toast("当前浏览器不支持语音识别，请使用 Edge 或 Chrome", "error");
@@ -2555,6 +2663,161 @@
       setVoiceUi(false);
       toast(`无法启动语音识别：${err.message || err}`, "error");
     }
+  }
+
+  // ------------------------------------------------------------ 连续对话（用户一开口即硬打断 AI 回复）
+  function setCallUi(active) {
+    const btn = $("callBtn");
+    if (btn) {
+      btn.classList.toggle("active", active);
+      btn.textContent = active ? "结束连续对话" : "连续对话";
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+    const mic = $("micBtn");
+    if (mic) mic.disabled = active;
+  }
+
+  function interruptCallReply() {
+    const call = state.call;
+    if (call.interruptPromise) return call.interruptPromise;
+    const p = postDeviceJson("/api/call/interrupt", {}).finally(() => {
+      if (call.interruptPromise === p) call.interruptPromise = null;
+    });
+    call.interruptPromise = p;
+    return p;
+  }
+
+  async function sendCallText(text) {
+    const call = state.call;
+    if (!call.active) return;
+    if (call.interruptPromise) {
+      try { await call.interruptPromise; } catch { /* 忽略 */ }
+    }
+    if (!call.active) return;
+    const value = String(text || "").trim();
+    if (!value) return;
+    if (!sendChatText(value)) return;
+    const active = state.conversations.find((c) => Number(c.id) === Number(state.activeConversationId));
+    if (active && (active.title === "新会话" || !active.title)) {
+      active.title = value.slice(0, 24);
+      renderConversationList();
+    }
+  }
+
+  function startCallRecognition() {
+    const call = state.call;
+    if (!call.active || call.recognition) return;
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      toast("当前浏览器不支持语音识别，请使用 Edge 或 Chrome", "error");
+      stopCall({ silent: true });
+      return;
+    }
+    const recognition = new Recognition();
+    call.recognition = recognition;
+    call.finalBuffer = "";
+    recognition.lang = "zh-CN";
+    recognition.interimResults = true;
+    recognition.continuous = true;
+    recognition.maxAlternatives = 1;
+    recognition.onspeechstart = () => {
+      if (!call.active) return;
+      // 不判断阶段：可能在流式输出，也可能模型还没吐第一个字；服务端统一处理。
+      interruptCallReply();
+    };
+    recognition.onresult = (event) => {
+      let interim = "";
+      let finished = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) finished += result[0].transcript;
+        else interim += result[0].transcript;
+      }
+      // onspeechstart 是主触发；个别浏览器会稍晚触发，这里再兜一次。
+      if (call.speaking && !finished && interim) interruptCallReply();
+      call.finalBuffer += finished;
+      const preview = `${call.finalBuffer}${interim}`.trim();
+      if (preview) $("chatInput").value = preview;
+      const text = call.finalBuffer.trim();
+      if (text) {
+        call.finalBuffer = "";
+        $("chatInput").value = "";
+        sendCallText(text);
+      }
+    };
+    recognition.onerror = (event) => {
+      const code = event.error || "unknown";
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        toast("麦克风权限被拒绝；可在浏览器地址栏的站点设置里允许麦克风", "error");
+        stopCall({ silent: true });
+      } else if (code !== "no-speech" && code !== "aborted") {
+        toast(`语音识别不可用：${code}`, "error");
+      }
+    };
+    recognition.onend = () => {
+      if (call.recognition === recognition) call.recognition = null;
+      if (!call.active) return;
+      if (call.restartTimer) clearTimeout(call.restartTimer);
+      call.restartTimer = setTimeout(() => {
+        call.restartTimer = null;
+        if (call.active) startCallRecognition();
+      }, 350);
+    };
+    try {
+      recognition.start();
+    } catch (err) {
+      call.recognition = null;
+      toast(`无法启动连续对话：${err.message || err}`, "error");
+      stopCall({ silent: true });
+    }
+  }
+
+  function stopCall(opts = {}) {
+    const call = state.call;
+    if (!call.active && !call.recognition && !call.restartTimer) return;
+    call.active = false;
+    call.speaking = false;
+    call.finalBuffer = "";
+    if (call.restartTimer) {
+      clearTimeout(call.restartTimer);
+      call.restartTimer = null;
+    }
+    const recognition = call.recognition;
+    call.recognition = null;
+    if (recognition) {
+      try {
+        if (recognition.abort) recognition.abort();
+        else recognition.stop();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    setCallUi(false);
+    if (!opts.offline) postDeviceJson("/api/call/mode", { enabled: false });
+    if (!opts.silent) toast("连续对话已结束");
+  }
+
+  async function startCall() {
+    const call = state.call;
+    if (call.active) return;
+    if (!voiceSupported()) {
+      toast("当前浏览器不支持语音识别，请用 Edge 或 Chrome", "error");
+      return;
+    }
+    if (state.voice.active) stopVoice();
+    call.active = true;
+    call.speaking = false;
+    setCallUi(true);
+    const result = await postDeviceJson("/api/call/mode", { enabled: true });
+    if (!result.ok) {
+      call.active = false;
+      setCallUi(false);
+      toast(result.error || "开启连续对话失败", "error");
+      return;
+    }
+    if (!call.active) return;
+    startCallRecognition();
+    toast("连续对话已开始：直接说话；AI 回复时你一开口就会立刻打断它");
   }
 
   // ------------------------------------------------------------ 打开/关闭
@@ -2691,6 +2954,7 @@
       const text = input.value.trim();
       if (!text) return;
       if (state.voice.active) stopVoice();
+      if (state.call.active) stopCall({ silent: true });
       if (sendChatText(text)) {
         const active = state.conversations.find((c) => Number(c.id) === Number(state.activeConversationId));
         if (active && (active.title === "新会话" || !active.title)) {
@@ -2733,6 +2997,14 @@
         stopVoice();
       }
     });
+
+    const callBtn = $("callBtn");
+    if (callBtn) {
+      callBtn.addEventListener("click", () => {
+        if (state.call.active) stopCall();
+        else startCall();
+      });
+    }
 
     $("startAiBtn").addEventListener("click", () => wsSend("session.start", { controller: "ai" }));
     $("startManualBtn").addEventListener("click", () => wsSend("session.start", { controller: "manual" }));

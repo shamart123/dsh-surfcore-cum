@@ -166,4 +166,21 @@ async function loadAmbient(storage) {
   }
 }
 
-console.log("web smoke ok: ambient.js 初始化/偏好/关闭态 + 正式版已移除测试工具与陪伴音效 + 屏幕/配对重置约束");
+{
+  // 连续对话模式：入口、自动听写发送、流式回复与用户开口即硬打断。
+  const html = fs.readFileSync(path.join(web, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(web, "app.js"), "utf8");
+  assert.match(html, /id="callBtn"/);
+  for (const marker of [
+    "/api/call/mode",
+    "/api/call/interrupt",
+    "startCallRecognition",
+    "interruptCallReply",
+    "onspeechstart",
+    "stream-caret",
+  ]) {
+    assert.ok(app.includes(marker) || html.includes(marker), `缺少连续对话约束：${marker}`);
+  }
+}
+
+console.log("web smoke ok: ambient.js 初始化/偏好/关闭态 + 正式版已移除测试工具与陪伴音效 + 屏幕/配对重置约束 + 连续对话入口/硬打断约束");

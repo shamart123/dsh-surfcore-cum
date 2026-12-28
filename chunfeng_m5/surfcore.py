@@ -275,8 +275,20 @@ class SurfCoreClient:
         events = request.get("device_events") if isinstance(request.get("device_events"), list) else []
         turn_kind = str(request.get("turn_kind") or "normal")
         followup = turn_kind in ("followup", "idle")
+        user_text = str(request.get("user_text") or "")
+        interrupted = request.get("interrupted_reply")
+        if isinstance(interrupted, dict):
+            shown = str(interrupted.get("text") or "").strip() or "（还没有显示任何文字）"
+            # SurfCore 会把自己上一轮的完整历史保存在宿主里，所以打断后必须通过本轮输入
+            # 明确告知它上一句被强行截断；不能只依赖 Spring 本地的截断历史。
+            user_text = (
+                "【系统事件：你上一条回复在流式输出中被用户开口强行打断了，"
+                f"实际只显示到：“{shown[:200]}”。用户随后说了下面这句话。"
+                "请自然意识到自己刚才被打断了，不要复述这条系统事件。】\n"
+                + user_text
+            )
         payload = {
-            "text": str(request.get("user_text") or ""),
+            "text": user_text,
             "modality": "text",
             "carrier": "chunfeng",
             "structured": True,

@@ -278,6 +278,16 @@ class ModelBrain:
                     "如果气氛里还有一句自然的话想补，就轻轻地说出来；如果对话已经收住，或者确实没什么想补的，"
                     'reply 可以返回空字符串。不要为了接话而重复上一句，不要催他，不要用服务话术，也不要把这个话题当成任务。'
                 )
+        interrupted = request.get("interrupted_reply")
+        if isinstance(interrupted, dict):
+            shown = str(interrupted.get("text") or "").strip() or "（还没有显示任何文字）"
+            system_parts.append(
+                "[上一条回复被用户强行打断]\n"
+                "你上一条回复在流式输出时被用户开口直接打断了，没有说完。\n"
+                f"实际只显示到：“{shown[:500]}”。\n"
+                "用户随后发来了新的一句话。请意识到自己刚才被强行打断了，可以自然地回应这一点；"
+                "不要复述系统事件、规则或“流式输出”这类系统词。"
+            )
         system_parts.append(
             "[输出格式 · 必须遵守]\n"
             "只输出一个 JSON 对象，不要 Markdown 围栏或其它文字。\n"

@@ -1190,6 +1190,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .mic-btn:hover { border-color: rgba(var(--accent-rgb), 0.34); color: var(--text); }
 .mic-btn.listening { border-color: rgba(221, 69, 62, 0.52); background: #fff0ee; color: #b23c34; }
+.call-btn.active { border-color: rgba(45, 138, 84, 0.55); background: #eefaf2; color: #1f7a48; font-weight: 600; }
+.stream-caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -0.16em; background: var(--accent); animation: stream-blink 0.9s steps(2, start) infinite; }
+@keyframes stream-blink { to { visibility: hidden; } }
 .send-btn {
   min-height: 44px;
   padding: 10px 24px;

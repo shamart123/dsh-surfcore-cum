@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/assets/icon-spring.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/assets/icon-spring.ico">
   <link rel="apple-touch-icon" href="/static/assets/icon-spring-192.png">
-<link rel="stylesheet" href="/static/styles.css?rev=20261226-memory-import">
+<link rel="stylesheet" href="/static/styles.css?rev=20261228-smooth-stream">
 </head>
 <body>
   <div id="pairGate" class="age-gate pair-gate hidden" role="dialog" aria-modal="true" aria-labelledby="pairTitle">
@@ -125,11 +125,12 @@
         <div id="messages" class="messages" aria-live="polite"></div>
         <form id="chatForm" class="composer" autocomplete="off">
           <input id="chatInput" type="text" maxlength="2000" placeholder="输入你想说的话，按 Enter 发送" aria-label="输入消息">
+          <button id="callBtn" class="mic-btn call-btn" type="button" title="连续对话：自动听你说话并发送；AI 回复时你一开口就会立即打断它" aria-label="开始连续对话">连续对话</button>
           <button id="micBtn" class="mic-btn" type="button" title="按住说话，松开结束；识别由浏览器提供，音频可能发送至浏览器厂商" aria-label="按住说话">按住说</button>
           <button type="submit" class="send-btn">发送</button>
         </form>
         <p class="composer-hint">聊天随时可用 · 停止设备只按右下角红色按钮</p>
-        <p id="voiceHint" class="composer-hint voice-hint">按住「按住说」说话，松开后文字进入输入框；识别由浏览器提供，可能上传音频，本软件不保存录音。</p>
+        <p id="voiceHint" class="composer-hint voice-hint">「连续对话」会持续听你说话并自动发送；AI 回复时你一开口就会立刻打断它。识别由浏览器提供，可能上传音频，本软件不保存录音。</p>
       </section>
     </main>
 
@@ -629,7 +630,7 @@
   </div>
 
   <script src="/static/js/device-tools.js?rev=20261225-adapters"></script>
-  <script src="/static/app.js?rev=20261226-memory-import"></script>
+<script src="/static/app.js?rev=20261228-smooth-stream"></script>
   <script src="/static/ambient.js?rev=20261223-ambient-175"></script>
 </body>
 </html>

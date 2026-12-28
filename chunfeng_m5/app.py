@@ -76,6 +76,10 @@ AI_SENSITIVITY_MIN = 50
 AI_SENSITIVITY_MAX = 200
 AI_SENSITIVITY_DEFAULT = 100
 
+# 连续通话模式下，模型回复在服务端按小块流式广播；普通聊天仍一次广播全文。
+# 默认按接近真人的中文打字节奏逐字出现（约 10 字/秒，标点后自然停顿）。
+CALL_STREAM_BASE_MS = 68
+
 
 class ChunfengApp:
     def __init__(
@@ -197,6 +201,14 @@ class ChunfengApp:
         self._system_seq = 0
         self._service_seq = 0
         self._turn_seq = 0
+        # ---- 连续通话：服务端流式输出与“用户开口即硬打断”
+        self._call_mode = False
+        self._active_stream: dict[str, Any] | None = None
+        self._stream_threads: list[threading.Thread] = []
+        self._pending_interrupts: dict[int, dict[str, Any]] = {}
+        self._generating_turn: dict[str, Any] | None = None
+        self._interrupted_turns: set[int] = set()
+        self.call_stream_base_ms = CALL_STREAM_BASE_MS
         self._sim_seq = 0
         self._real_connect_seq = 0
         self._sim_connect_count = 0
@@ -775,6 +787,187 @@ class ChunfengApp:
         else:
             self._broadcast(msg)
 
+    # ------------------------------------------------------------------ 连续通话与硬打断
+    def set_call_mode(self, enabled: bool) -> dict[str, Any]:
+        with self.lock:
+            self._call_mode = bool(enabled)
+            return {
+                "ok": True,
+                "call_mode": self._call_mode,
+                "streaming": bool(self._active_stream and self._active_stream.get("active")),
+            }
+
+    def interrupt_call_reply(self) -> dict[str, Any]:
+        """用户一开口时的唯一打断逻辑：立刻硬停当前流式回复。"""
+        with self.lock:
+            stream = self._active_stream
+            if stream and stream.get("active"):
+                return self._end_stream_locked(stream, interrupted=True)
+            # 模型还在生成、第一段文字尚未开始流式输出：标记本轮作废，
+            # 模型返回后整段丢弃（不执行其中的设备指令），并留给下一轮“被打断”提示。
+            generating = self._generating_turn
+            if generating:
+                self._interrupted_turns.add(int(generating.get("turn_gen") or 0))
+                return {"ok": True, "interrupted": True, "stage": "generating"}
+            return {"ok": False, "error": "no_active_stream", "message": "当前没有正在输出的回复"}
+
+    def _start_stream_locked(self, msg: dict[str, Any], payload: dict[str, Any], conv_id: int) -> None:
+        if self._active_stream and self._active_stream.get("active"):
+            self._end_stream_locked(self._active_stream, interrupted=False, remember=False)
+        full = str(payload.get("text") or "")
+        message_id = str(payload.get("message_id") or f"msg-{self._instance}-{self._service_seq}")
+        at = int(payload.get("at", self.machine.now))
+        self.store.add_message(message_id, "assistant", full, at, int(conv_id))
+        stream: dict[str, Any] = {
+            "message_id": message_id,
+            "conversation_id": int(conv_id),
+            "full": full,
+            "shown": "",
+            "at": at,
+            "payload": dict(payload),
+            "active": True,
+            "stop": threading.Event(),
+        }
+        self._active_stream = stream
+        thread = threading.Thread(
+            target=self._stream_worker,
+            args=(stream,),
+            name=f"chunfeng-stream-{message_id}",
+            daemon=True,
+        )
+        self._stream_threads = [t for t in self._stream_threads if t.is_alive()]
+        self._stream_threads.append(thread)
+        thread.start()
+
+    def _stream_worker(self, stream: dict[str, Any]) -> None:
+        full = str(stream.get("full") or "")
+        shown = ""
+        try:
+            n = len(full)
+            i = 0
+            while i < n:
+                if not self._is_speech_char(full[i]):
+                    # 句首的标点、空白、换行、符号：不等待，立即一起吐出。
+                    while i < n and not self._is_speech_char(full[i]):
+                        i += 1
+                    shown = full[:i]
+                    if i >= n:
+                        break
+                    with self.lock:
+                        if self._closed or not stream.get("active"):
+                            return
+                        stream["shown"] = shown
+                        payload = {
+                            **stream["payload"],
+                            "conversation_id": stream["conversation_id"],
+                            "text": shown,
+                            "final": False,
+                            "streaming": True,
+                        }
+                        self._broadcast(self._envelope("message", payload))
+                    continue
+
+                # 只有真正要念的字/词才等待一个基础节拍。
+                delay_ms = self._call_stream_delay_ms(full[i])
+                if stream["stop"].wait(max(0.0, delay_ms / 1000.0)):
+                    return
+                if not stream.get("active"):
+                    return
+                i += 1
+                # 标点、换行、空格、Markdown 符号、表情符号不单独占节拍，
+                # 紧跟在刚吐出的有效字符后面一起显示。
+                while i < n and not self._is_speech_char(full[i]):
+                    i += 1
+                shown = full[:i]
+                if i >= n:
+                    # 最后一个有效字连同尾随符号由下面的 final 帧交付全文。
+                    break
+                with self.lock:
+                    if self._closed or not stream.get("active"):
+                        return
+                    stream["shown"] = shown
+                    payload = {
+                        **stream["payload"],
+                        "conversation_id": stream["conversation_id"],
+                        "text": shown,
+                        "final": False,
+                        "streaming": True,
+                    }
+                    self._broadcast(self._envelope("message", payload))
+        except Exception:  # noqa: BLE001 - 流式线程异常不能拖垮服务
+            return
+        with self.lock:
+            if self._closed or not stream.get("active"):
+                return
+            stream["shown"] = full
+            stream["active"] = False
+            if self._active_stream is stream:
+                self._active_stream = None
+            payload = {
+                **stream["payload"],
+                "conversation_id": stream["conversation_id"],
+                "text": full,
+                "final": True,
+                "streaming": True,
+            }
+            self._broadcast(self._envelope("message", payload))
+
+    @staticmethod
+    def _is_speech_char(ch: str) -> bool:
+        """只有字母、数字、汉字等有效内容计入说话节奏；标点/空白/符号都不算。"""
+        return bool(ch) and ch.isalnum()
+
+    def _call_stream_delay_ms(self, next_char: str) -> int:
+        """下一个有效字符按基础逐字间隔等待；标点、换行、符号等 0ms 立即带出。"""
+        if not self._is_speech_char(next_char):
+            return 0
+        return max(0, int(self.call_stream_base_ms))
+
+    def _end_stream_locked(
+        self,
+        stream: dict[str, Any],
+        *,
+        interrupted: bool = False,
+        remember: bool = True,
+        broadcast: bool = True,
+    ) -> dict[str, Any]:
+        was_active = bool(stream.get("active"))
+        stream["active"] = False
+        stream["stop"].set()
+        if self._active_stream is stream:
+            self._active_stream = None
+        full = str(stream.get("full") or "")
+        shown = str(stream.get("shown") or "")
+        final_text = full
+        if interrupted or (was_active and shown != full):
+            final_text = shown
+            self.store.update_message_text(str(stream.get("message_id") or ""), shown)
+        if interrupted and remember:
+            self._pending_interrupts[int(stream["conversation_id"])] = {
+                "message_id": stream.get("message_id"),
+                "text": shown,
+                "full_text": full,
+                "at": self.machine.now,
+                "reason": "user_speech",
+            }
+        payload = {
+            **stream["payload"],
+            "conversation_id": stream["conversation_id"],
+            "text": final_text,
+            "final": True,
+            "streaming": True,
+        }
+        if interrupted:
+            payload["interrupted"] = True
+        if broadcast:
+            self._broadcast(self._envelope("message", payload))
+        return {
+            "ok": True,
+            "interrupted": bool(interrupted),
+            "message_id": stream.get("message_id"),
+            "text": final_text,
+        }
+
     # ------------------------------------------------------------------ 出站刷新
     def _flush_locked(self) -> None:
         # 先把设备效果（尤其是停止归零）转发给设备进程，再处理消息持久化/广播；
@@ -796,6 +989,13 @@ class ChunfengApp:
                         conv_id = int(self.store.conversation_id())
                     payload = {**payload, "conversation_id": int(conv_id)}
                     msg = {**msg, "payload": payload}
+                    if (
+                        payload.get("role") == "assistant"
+                        and self._call_mode
+                        and str(payload.get("text") or "").strip()
+                    ):
+                        self._start_stream_locked(msg, payload, int(conv_id))
+                        continue
                     self.store.add_message(
                         str(payload.get("message_id") or f"msg-{self._instance}-{self._service_seq}"),
                         str(payload["role"]),
@@ -966,10 +1166,20 @@ class ChunfengApp:
                     with self._model_lock:
                         # 拿到模型通道后再拍设备/对话快照，避免等锁期间状态变了却让模型看旧场景。
                         request = self._build_turn_request("", turn_kind=event_kind, conversation_id=conv_id)
+                        with self.lock:
+                            self._generating_turn = {
+                                "turn_gen": turn_gen,
+                                "conversation_id": conv_id,
+                                "turn_kind": event_kind,
+                            }
                         output = self._brain_turn_with_retry(request)
                     output = {**output, "device_intents": []}
                     reply = str(output.get("reply") or "").strip()
                     if not reply:
+                        with self.lock:
+                            if self._generating_turn and self._generating_turn.get("turn_gen") == turn_gen:
+                                self._generating_turn = None
+                            self._interrupted_turns.discard(turn_gen)
                         continue
                     output = {**output, "reply": reply}
                 else:
@@ -982,12 +1192,33 @@ class ChunfengApp:
                             request = self._build_turn_request(text, conversation_id=conv_id)
                             if event_kind in ("connect", "stop"):
                                 request = self._simulated_event_request(request, event_kind)
+                            with self.lock:
+                                self._generating_turn = {
+                                    "turn_gen": turn_gen,
+                                    "conversation_id": conv_id,
+                                    "turn_kind": event_kind or "normal",
+                                }
                             output = self._brain_turn_with_retry(request)
                         if event_kind is not None:
                             output = {**output, "device_intents": []}
                 with self.lock:
                     if self._closed:
                         return
+                    if self._generating_turn and self._generating_turn.get("turn_gen") == turn_gen:
+                        self._generating_turn = None
+                    if turn_gen in self._interrupted_turns:
+                        self._interrupted_turns.discard(turn_gen)
+                        if event_kind is None:
+                            # 用户开口时模型还在思考、尚未输出可见文字：整段回复作废，
+                            # 但要留下“上一条被强行打断”的事实给下一轮。
+                            self._pending_interrupts[int(conv_id)] = {
+                                "message_id": None,
+                                "text": "",
+                                "full_text": "",
+                                "at": self.machine.now,
+                                "reason": "user_speech",
+                            }
+                        continue
                     if self.store.get_conversation(conv_id) is None:
                         continue
                     machine = self.machine
@@ -1059,6 +1290,9 @@ class ChunfengApp:
                         )
             except Exception as exc:  # noqa: BLE001 - 单轮模型失败不能拖垮服务
                 with self.lock:
+                    if self._generating_turn and self._generating_turn.get("turn_gen") == turn_gen:
+                        self._generating_turn = None
+                    self._interrupted_turns.discard(turn_gen)
                     if not self._closed:
                         reason = str(exc)[:300]
                         self.machine.last_error = f"模型回合失败: {reason}"[:500]
@@ -1094,6 +1328,9 @@ class ChunfengApp:
             if self.store.get_conversation(conv_id) is None:
                 conv_id = int(self.store.conversation_id())
             session_key = self.store.session_key_for(conv_id)
+            interrupted_reply = None
+            if turn_kind == "normal":
+                interrupted_reply = self._pending_interrupts.pop(conv_id, None)
             machine = self.machine
             session = machine.snapshot().get("session")
             device = None
@@ -1135,6 +1372,7 @@ class ChunfengApp:
                 "conversation_id": conv_id,
                 "session_key": session_key,
                 "user_text": text,
+                "interrupted_reply": interrupted_reply,
                 "now_ms": machine.now,
                 "device": device,
                 "state": machine.state,
@@ -2997,6 +3235,13 @@ class ChunfengApp:
             self._screen["reason"] = "服务已关闭"
             self._screen_session_id = None
             self._screen_frame = None
+            if self._active_stream and self._active_stream.get("active"):
+                self._end_stream_locked(
+                    self._active_stream,
+                    interrupted=True,
+                    remember=False,
+                    broadcast=False,
+                )
             if self.machine.state == "active":
                 self.queue.submit("stop.system", ts=self._now())
                 self._drain_locked()
@@ -3035,6 +3280,8 @@ class ChunfengApp:
             self._auto_connect_thread.join(timeout=1)
         self._worker.join(timeout=1)
         self._screen_worker.join(timeout=1)
+        for stream_thread in list(self._stream_threads):
+            stream_thread.join(timeout=1)
         self.store.close()
 
     def request_exit(self) -> None:

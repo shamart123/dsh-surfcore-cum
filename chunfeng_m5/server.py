@@ -598,6 +598,15 @@ class ChunfengHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(200, {"ok": True, "count": count})
             return
+        if path == "/api/call/mode":
+            if not isinstance(data, dict) or not isinstance(data.get("enabled"), bool):
+                self._send_json(400, {"error": "enabled 必须是布尔值"})
+                return
+            self._send_json(200, app.set_call_mode(bool(data["enabled"])))
+            return
+        if path == "/api/call/interrupt":
+            self._send_json(200, app.interrupt_call_reply())
+            return
         if path == "/api/memory/import-conversation":
             conversation_id: int | None = None
             if isinstance(data, dict) and data.get("conversation_id") is not None:
