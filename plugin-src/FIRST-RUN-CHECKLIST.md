@@ -5,7 +5,7 @@
 ## 1. 解压与安装
 
 - 把 zip 解压到一个普通可写目录，不要直接在压缩包里运行。
-- 如果使用 DSH：在 DSH「插件 → 添加本地插件」选择解压后的 `dsh-chunfeng-1.1.3` 目录；安装后重新载入 DSH。
+- 如果使用 DSH：在 DSH「插件 → 添加本地插件」选择解压后的 `dsh-chunfeng-1.1.4` 目录；安装后重新载入 DSH。
 - 如果使用 SurfCore：先按 `surfcore-carrier/PUBLIC-INSTALL.md` 运行 `install_surfcore_carrier.py check`，再运行 `install`；它会备份并支持失败回滚。
 - 旧 SurfCore `chunfeng-web` 扩展与 DSH `dsh-chunfeng` 插件二选一作为自动启动入口，不要同时启用。
 - 当前包未做代码签名，Windows 可能提示“未知发布者”。不要把它当成假阳性长期绕过；正式分发前需要可信签名方案。

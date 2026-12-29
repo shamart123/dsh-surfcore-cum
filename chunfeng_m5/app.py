@@ -2155,6 +2155,36 @@ class ChunfengApp:
                 return []
             return self.store.recent_messages(limit, conv_id)
 
+    def export_conversation(self, conversation_id: int | None = None) -> dict[str, Any]:
+        """导出指定分支的全部对话（仅本机数据库，不请求模型、不改动任何数据）。"""
+        with self.lock:
+            conv_id = int(conversation_id if conversation_id is not None else self._active_conversation_id)
+            conv = self.store.get_conversation(conv_id)
+            if conv is None:
+                raise KeyError(conv_id)
+            rows = self.store.conversation_messages(conv_id)
+            return {
+                "app": "春风·伴侣",
+                "exported_at": self._now(),
+                "conversation": {
+                    "id": int(conv["id"]),
+                    "title": str(conv.get("title") or "新会话"),
+                    "created_at": int(conv.get("created_at") or 0),
+                    "updated_at": int(conv.get("updated_at") or 0),
+                    "message_count": len(rows),
+                },
+                "messages": [
+                    {
+                        "message_id": str(row.get("message_id") or ""),
+                        "role": str(row.get("role") or ""),
+                        "text": str(row.get("text") or ""),
+                        "at": int(row.get("at") or 0),
+                        "final": True,
+                    }
+                    for row in rows
+                ],
+            }
+
     def _clear_surfcore_history(self, session_key: str) -> None:
         clear_surfcore = getattr(self.surfcore_client, "clear_history", None)
         if not callable(clear_surfcore):

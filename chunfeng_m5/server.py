@@ -30,6 +30,37 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_WS_PAYLOAD = 4 * 1024 * 1024
 
 
+def _export_time_text(ms: int) -> str:
+    try:
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(ms) / 1000))
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+def _conversation_export_text(data: dict[str, Any]) -> str:
+    conv = data.get("conversation") or {}
+    rows = data.get("messages") or []
+    role_labels = {"user": "用户", "assistant": "助手", "system": "系统提示"}
+    lines = [
+        "春风·伴侣 · 对话导出",
+        f"标题：{conv.get('title') or '新会话'}",
+        f"会话 ID：{conv.get('id')}",
+        f"消息数：{len(rows)}",
+        f"导出时间：{_export_time_text(int(data.get('exported_at') or 0))}",
+        "",
+    ]
+    for row in rows:
+        role = str(row.get("role") or "")
+        label = role_labels.get(role, role or "未知")
+        at = int(row.get("at") or 0)
+        stamp = _export_time_text(at) if at else "时间未知"
+        lines.append("=" * 48)
+        lines.append(f"[{stamp}] {label}")
+        lines.append(str(row.get("text") or ""))
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 class WsClient:
     """一条 WebSocket 连接；发送加锁，读帧只在处理线程中进行。"""
 
@@ -409,6 +440,41 @@ class ChunfengHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/conversations":
             self._send_json(200, app.conversations_payload())
+            return
+        if path == "/api/conversation/export":
+            query = parse_qs(parts.query)
+            fmt = str((query.get("format") or ["txt"])[0]).strip().lower()
+            if fmt not in ("txt", "json"):
+                self._send_json(400, {"error": "format 只能是 txt 或 json"})
+                return
+            raw_conversation = (query.get("conversation_id") or [""])[0]
+            conversation_id: int | None = None
+            if raw_conversation:
+                try:
+                    conversation_id = int(raw_conversation)
+                except ValueError:
+                    self._send_json(400, {"error": "conversation_id 必须是整数"})
+                    return
+            try:
+                export_data = app.export_conversation(conversation_id)
+            except KeyError:
+                self._send_json(404, {"error": "会话不存在"})
+                return
+            if fmt == "json":
+                body = json.dumps(export_data, ensure_ascii=False, indent=2).encode("utf-8")
+                ctype = "application/json; charset=utf-8"
+            else:
+                body = _conversation_export_text(export_data).encode("utf-8")
+                ctype = "text/plain; charset=utf-8"
+            filename = f"chunfeng-conversation-{export_data['conversation']['id']}.{fmt}"
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
             return
         if path == "/api/debug":
             self._send_json(200, app.debug_info())

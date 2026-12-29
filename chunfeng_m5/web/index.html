@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/assets/icon-spring.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/assets/icon-spring.ico">
   <link rel="apple-touch-icon" href="/static/assets/icon-spring-192.png">
-<link rel="stylesheet" href="/static/styles.css?rev=20261228-smooth-stream">
+<link rel="stylesheet" href="/static/styles.css?rev=20261229-export">
 </head>
 <body>
   <div id="pairGate" class="age-gate pair-gate hidden" role="dialog" aria-modal="true" aria-labelledby="pairTitle">
@@ -45,6 +45,10 @@
         <button id="closeConversationSidebar" class="icon-btn" type="button" aria-label="收起会话列表">«</button>
       </div>
       <button id="newConversationBtn" class="ghost-btn primary conversation-new-btn" type="button">＋ 新会话</button>
+      <div class="conversation-export-row">
+        <button id="exportConversationTxt" class="ghost-btn" type="button" title="把当前分支的全部消息导出为纯文本">导出 TXT</button>
+        <button id="exportConversationJson" class="ghost-btn" type="button" title="把当前分支的全部消息导出为 JSON">导出 JSON</button>
+      </div>
       <div id="conversationList" class="conversation-list" role="list"></div>
     </aside>
     <div id="conversationSidebarScrim" class="conversation-scrim hidden"></div>
@@ -465,7 +469,7 @@
           </section>
           <section>
             <h3>关于</h3>
-            <p class="muted">v1.1.3 · 本地 AI 陪伴、可扩展设备控制与 SurfCore 记忆桥接。云同步、排行榜、手机原生端等只保留接口，不在本版实现。</p>
+            <p class="muted">v1.1.4 · 本地 AI 陪伴、可扩展设备控制与 SurfCore 记忆桥接。云同步、排行榜、手机原生端等只保留接口，不在本版实现。</p>
           </section>
         </div>
       </div>
@@ -630,7 +634,7 @@
   </div>
 
   <script src="/static/js/device-tools.js?rev=20261225-adapters"></script>
-<script src="/static/app.js?rev=20261228-smooth-stream"></script>
+<script src="/static/app.js?rev=20261229-export"></script>
   <script src="/static/ambient.js?rev=20261223-ambient-175"></script>
 </body>
 </html>

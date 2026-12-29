@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 os.environ.setdefault("CHUNFENG_SURFCORE_DISABLE", "1")
@@ -175,10 +176,42 @@ class ConversationServerTests(unittest.TestCase):
             html = res.read().decode("utf-8")
         self.assertIn("conversationSidebar", html)
         self.assertIn("newConversationBtn", html)
+        self.assertIn("exportConversationTxt", html)
+        self.assertIn("exportConversationJson", html)
         with urlopen(self.base + "/static/app.js", timeout=4) as res:
             js = res.read().decode("utf-8")
         self.assertIn("loadConversations", js)
         self.assertIn("conversation_id", js)
+        self.assertIn("exportCurrentConversation", js)
+
+    def test_export_current_conversation_txt_and_json(self):
+        self.app.store.add_message("e1", "user", "导出测试用户消息", 1000, self.app._active_conversation_id)
+        self.app.store.add_message("e2", "assistant", "导出测试助手回复", 2000, self.app._active_conversation_id)
+        with urlopen(self.base + "/api/conversation/export?format=json", timeout=4) as res:
+            self.assertEqual(res.status, 200)
+            self.assertIn("application/json", res.headers.get("Content-Type"))
+            self.assertIn("chunfeng-conversation-", res.headers.get("Content-Disposition", ""))
+            payload = json.loads(res.read().decode("utf-8"))
+        self.assertEqual(payload["conversation"]["message_count"], 2)
+        self.assertEqual([m["role"] for m in payload["messages"]], ["user", "assistant"])
+        self.assertEqual(payload["messages"][0]["text"], "导出测试用户消息")
+        with urlopen(self.base + "/api/conversation/export?format=txt", timeout=4) as res:
+            self.assertEqual(res.status, 200)
+            self.assertIn("text/plain", res.headers.get("Content-Type"))
+            body = res.read().decode("utf-8")
+        self.assertIn("春风·伴侣 · 对话导出", body)
+        self.assertIn("用户", body)
+        self.assertIn("导出测试助手回复", body)
+
+    def test_export_rejects_bad_format_and_missing_conversation(self):
+        with self.assertRaises(HTTPError) as bad_format:
+            urlopen(self.base + "/api/conversation/export?format=html", timeout=4)
+        self.assertEqual(bad_format.exception.code, 400)
+        bad_format.exception.close()
+        with self.assertRaises(HTTPError) as missing:
+            urlopen(self.base + "/api/conversation/export?conversation_id=99999", timeout=4)
+        self.assertEqual(missing.exception.code, 404)
+        missing.exception.close()
 
 
 if __name__ == "__main__":

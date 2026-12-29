@@ -1566,6 +1566,45 @@
     }
   }
 
+  async function exportCurrentConversation(format) {
+    const convId = Number(state.activeConversationId);
+    if (!convId) {
+      toast("还没有可导出的会话", "error");
+      return;
+    }
+    try {
+      const res = await fetch(`/api/conversation/export?format=${encodeURIComponent(format)}&conversation_id=${encodeURIComponent(convId)}`);
+      if (res.status === 401) {
+        showPairGate();
+        return;
+      }
+      if (!res.ok) {
+        let message = "导出会话失败";
+        try {
+          const err = await res.json();
+          if (err && err.error) message = err.error;
+        } catch { /* 忽略解析失败 */ }
+        toast(message, "error");
+        return;
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename="?([^";]+)"?/i);
+      const filename = match ? match[1] : `chunfeng-conversation-${convId}.${format}`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast(`已导出当前会话（${format.toUpperCase()}）`);
+    } catch {
+      toast("导出会话失败，请检查本机服务连接", "error");
+    }
+  }
+
   async function loadConversationHistory(conversationId) {
     if (!conversationId) return false;
     const requestId = ++state.historyRequestId;
@@ -2928,6 +2967,8 @@
     $("closeConversationSidebar").addEventListener("click", () => setSidebarOpen(false));
     $("conversationSidebarScrim").addEventListener("click", () => setSidebarOpen(false));
     $("newConversationBtn").addEventListener("click", createConversation);
+    $("exportConversationTxt").addEventListener("click", () => exportCurrentConversation("txt"));
+    $("exportConversationJson").addEventListener("click", () => exportCurrentConversation("json"));
     window.addEventListener("resize", () => {
       const scrim = $("conversationSidebarScrim");
       if (scrim) scrim.classList.toggle("hidden", !state.sidebarOpen || window.innerWidth >= 900);
