@@ -1033,6 +1033,36 @@ export function createPetChatService({ ctx, stateDir, pluginLog = () => {}, toke
     }
   }
 
+  function salvageStructuredReply(text) {
+    const raw = String(text ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    if (!raw.startsWith('{') || !raw.includes('"reply"')) return '';
+    const marker = raw.indexOf('"reply"');
+    const colon = raw.indexOf(':', marker + 7);
+    if (colon < 0) return '';
+    let i = colon + 1;
+    while (i < raw.length && /\s/.test(raw[i])) i++;
+    if (raw[i] !== '"') return '';
+    i++;
+    let out = '';
+    while (i < raw.length) {
+      const ch = raw[i++];
+      if (ch === '"') return out.trim();
+      if (ch !== '\\') { out += ch; continue; }
+      if (i >= raw.length) break;
+      const esc = raw[i++];
+      if (esc === 'n') out += '\n';
+      else if (esc === 'r') out += '\r';
+      else if (esc === 't') out += '\t';
+      else if (esc === 'b') out += '\b';
+      else if (esc === 'f') out += '\f';
+      else if (esc === 'u') {
+        const hex = raw.slice(i, i + 4);
+        if (/^[0-9a-fA-F]{4}$/.test(hex)) { out += String.fromCharCode(parseInt(hex, 16)); i += 4; }
+      } else out += esc;
+    }
+    return out.trim();
+  }
+
   function buildChatSystemPrompt({ role, owner, memory, purpose, modality, carrier = 'pet', structured = false, device = null, state = '', controlOwner = '', currentStage = '', deviceEvents = [] }) {
     const s = settings();
     const c = normalizeCarrier(carrier);
@@ -1238,6 +1268,17 @@ export function createPetChatService({ ctx, stateDir, pluginLog = () => {}, toke
       recordUsage(result.usage, result.model);
       const parsed = structured ? parseStructuredDeviceOutput(result.text) : null;
       let reply = parsed ? parsed.reply : cleanReply(result.text);
+      if (structured && !parsed) {
+        const stripped = String(result.text ?? '').trim().replace(/^```(?:json)?\s*/i, '').trim();
+        if (stripped.startsWith('{')) {
+          const salvaged = salvageStructuredReply(result.text);
+          if (!salvaged) {
+            lastError = '模型输出格式异常（可能被截断），请重试';
+            return { ok: false, error: lastError };
+          }
+          reply = cleanReply(salvaged);
+        }
+      }
       let deviceIntents = parsed ? parsed.device_intents : [];
       const stage = parsed && parsed.stage ? parsed.stage : undefined;
       const voiceCue = parsed && parsed.voice_cue ? parsed.voice_cue : undefined;
@@ -1596,6 +1637,17 @@ export function createPetChatService({ ctx, stateDir, pluginLog = () => {}, toke
       recordUsage(result.usage, result.model);
       const parsed = parseStructuredDeviceOutput(result.text);
       let reply = parsed ? parsed.reply : cleanReply(result.text);
+      if (!parsed) {
+        const stripped = String(result.text ?? '').trim().replace(/^```(?:json)?\s*/i, '').trim();
+        if (stripped.startsWith('{')) {
+          const salvaged = salvageStructuredReply(result.text);
+          if (!salvaged) {
+            lastError = '模型输出格式异常（可能被截断），请重试';
+            return { ok: false, error: lastError };
+          }
+          reply = cleanReply(salvaged);
+        }
+      }
       if (!String(reply ?? '').trim()) {
         if (mode === 'comment') return { ok: true, reply: '', skipped: true, carrier: c, latencyMs: 0 };
         return { ok: false, error: '她这次没说话（模型返回空）' };

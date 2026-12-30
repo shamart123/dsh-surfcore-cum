@@ -13,7 +13,7 @@ from pathlib import Path
 os.environ.setdefault("CHUNFENG_SURFCORE_DISABLE", "1")
 
 from chunfeng_m5.app import ChunfengApp
-from chunfeng_m5.surfcore import SurfCoreBrain, SurfCoreClient, SurfCoreError
+from chunfeng_m5.surfcore import SurfCoreBrain, SurfCoreClient, SurfCoreError, salvage_raw_json_reply
 
 
 class FakeSurfCoreHandler(BaseHTTPRequestHandler):
@@ -230,6 +230,17 @@ class SurfCoreTests(unittest.TestCase):
         self.assertTrue(
             [item for item in FakeSurfCoreHandler.requests if item[0] == "POST"][-1][2].get("noMemory")
         )
+
+    def test_raw_json_reply_salvage_for_truncated_structured_output(self) -> None:
+        raw = (
+            '{"reply":"行，不急。（往椅背上靠回去）\\n\\n'
+            '这是一段被截断前的正文。","stage":"回落","device_intents":'
+        )
+        self.assertEqual(
+            salvage_raw_json_reply(raw),
+            "行，不急。（往椅背上靠回去）\n\n这是一段被截断前的正文。",
+        )
+        self.assertEqual(salvage_raw_json_reply('{"stage":"回落"}'), "")
 
     def test_chat_preserves_dsh_vision_mode_for_screen(self) -> None:
         self.client.chat({

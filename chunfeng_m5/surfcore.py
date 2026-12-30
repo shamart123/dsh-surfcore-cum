@@ -26,6 +26,57 @@ MIN_PLUGIN_VERSION = (0, 8, 9)
 SUPPORTED_PLUGIN_MAJOR_MINOR = (0, 8)
 
 
+def salvage_raw_json_reply(text: str) -> str:
+    """模型输出被截断/格式异常时，从半截结构化 JSON 里救出可读的 reply。"""
+    raw = str(text or "").strip()
+    raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.I)
+    raw = re.sub(r"\s*```$", "", raw).strip()
+    if not raw.startswith("{") or '"reply"' not in raw:
+        return ""
+    marker = raw.find('"reply"')
+    colon = raw.find(":", marker + 7)
+    if colon < 0:
+        return ""
+    i = colon + 1
+    n = len(raw)
+    while i < n and raw[i].isspace():
+        i += 1
+    if i >= n or raw[i] != '"':
+        return ""
+    i += 1
+    out: list[str] = []
+    while i < n:
+        ch = raw[i]
+        i += 1
+        if ch == '"':
+            return "".join(out).strip()
+        if ch != "\\":
+            out.append(ch)
+            continue
+        if i >= n:
+            break
+        esc = raw[i]
+        i += 1
+        if esc == "n":
+            out.append("\n")
+        elif esc == "r":
+            out.append("\r")
+        elif esc == "t":
+            out.append("\t")
+        elif esc == "b":
+            out.append("\b")
+        elif esc == "f":
+            out.append("\f")
+        elif esc == "u":
+            hex4 = raw[i : i + 4]
+            if len(hex4) == 4 and all(c in "0123456789abcdefABCDEF" for c in hex4):
+                out.append(chr(int(hex4, 16)))
+                i += 4
+        else:
+            out.append(esc)
+    return "".join(out).strip()
+
+
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """SurfCore pet-api 的 token 只能发往 host.json 指定的那个 origin。"""
 
@@ -320,6 +371,12 @@ class SurfCoreClient:
             raise SurfCoreError(f"SurfCore 本轮失败：{result.get('error') or '未知错误'}"[:300])
         reply_obj = result.get("reply")
         text = reply_obj.get("text") if isinstance(reply_obj, dict) else reply_obj
+        if isinstance(text, str) and text.lstrip().startswith("{"):
+            if '"reply"' in text:
+                salvaged = salvage_raw_json_reply(text)
+                if not salvaged:
+                    raise SurfCoreError("SurfCore 返回了未解析的 JSON 回复，本轮已丢弃，请重试")
+                text = salvaged
         if not isinstance(text, str) or (not text.strip() and not followup):
             raise SurfCoreError("SurfCore 本轮没有返回文字回复")
         if not isinstance(text, str):

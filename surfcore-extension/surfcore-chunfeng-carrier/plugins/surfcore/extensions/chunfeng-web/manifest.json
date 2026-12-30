@@ -1,7 +1,7 @@
 {
   "id": "chunfeng-web",
   "name": "春风 · 伴侣网页",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "托管启动、健康检查并守护本地春风伴侣网页服务（默认 127.0.0.1:8765，可选 --share 供 Tailscale 手机访问）。",
   "entry": "index.js",
   "enabled": true,
