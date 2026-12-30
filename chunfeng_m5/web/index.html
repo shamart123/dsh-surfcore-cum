@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/assets/icon-spring.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/static/assets/icon-spring.ico">
   <link rel="apple-touch-icon" href="/static/assets/icon-spring-192.png">
-<link rel="stylesheet" href="/static/styles.css?rev=20261229-export">
+    <link rel="stylesheet" href="/static/styles.css?rev=20261230-input-wrap">
 </head>
 <body>
   <div id="pairGate" class="age-gate pair-gate hidden" role="dialog" aria-modal="true" aria-labelledby="pairTitle">
@@ -29,9 +29,9 @@
       <img class="brand-mark large" src="/static/assets/icon-spring.svg" alt="春风·伴侣图标">
       <h1 id="ageTitle">春风·伴侣</h1>
       <p class="age-kicker">成人向本地伴侣软件 · 仅限 18 岁及以上成年人</p>
-      <p class="age-text">本软件包含成人向对话与情趣设备控制内容。请确认你已年满 18 周岁，并在完全自愿、合法的前提下使用。所有数据只保存在本机。</p>
-      <button id="ageConfirm" class="primary-btn wide">我已年满 18 周岁，进入</button>
-      <p class="age-fine">若你未满 18 周岁或所在地不允许此类内容，请立即关闭本页面。</p>
+      <p class="age-text">本软件包含成人向对话与设备控制内容，仅限 18 岁及以上成年人使用。本地软件无法核验真实年龄；点击下方按钮只表示你自愿声明已年满 18 周岁，并会在完全自愿、合法的前提下使用。所有数据默认只保存在本机。</p>
+      <button id="ageConfirm" class="primary-btn wide">我已年满 18 周岁，自愿进入</button>
+      <p class="age-fine">本地软件无法验证真实年龄。若你未满 18 周岁或所在地不允许此类内容，请立即关闭本页面。</p>
     </div>
   </div>
 
@@ -107,7 +107,7 @@
       <section class="dialogue-area" aria-label="对话区">
         <div class="control-banner">
           <span id="controlLabel" class="control-label">等待连接</span>
-          <span id="sessionTimer" class="timer">00:00 / 20:00</span>
+          <span id="sessionTimer" class="timer" title="只显示本次运行时长，不会自动到期停止；停止只由右下角红色按钮触发">已运行 00:00</span>
           <span id="stateMini" class="state-mini">idle</span>
         </div>
         <div id="safetyStrip" class="safety-strip" aria-label="安全状态">
@@ -128,7 +128,7 @@
         </div>
         <div id="messages" class="messages" aria-live="polite"></div>
         <form id="chatForm" class="composer" autocomplete="off">
-          <input id="chatInput" type="text" maxlength="2000" placeholder="输入你想说的话，按 Enter 发送" aria-label="输入消息">
+          <textarea id="chatInput" rows="1" maxlength="2000" placeholder="输入你想说的话，按 Enter 发送" aria-label="输入消息"></textarea>
           <button id="callBtn" class="mic-btn call-btn" type="button" title="连续对话：自动听你说话并发送；AI 回复时你一开口就会立即打断它" aria-label="开始连续对话">连续对话</button>
           <button id="micBtn" class="mic-btn" type="button" title="按住说话，松开结束；识别由浏览器提供，音频可能发送至浏览器厂商" aria-label="按住说话">按住说</button>
           <button type="submit" class="send-btn">发送</button>
@@ -469,7 +469,7 @@
           </section>
           <section>
             <h3>关于</h3>
-            <p class="muted">v1.1.5 · 本地 AI 陪伴、可扩展设备控制与 SurfCore 记忆桥接。云同步、排行榜、手机原生端等只保留接口，不在本版实现。</p>
+            <p class="muted">v1.1.6 · 本地 AI 陪伴、可扩展设备控制与 SurfCore 记忆桥接。云同步、排行榜、手机原生端等只保留接口，不在本版实现。</p>
           </section>
         </div>
       </div>
@@ -634,7 +634,7 @@
   </div>
 
   <script src="/static/js/device-tools.js?rev=20261225-adapters"></script>
-<script src="/static/app.js?rev=20261229-export"></script>
+    <script src="/static/app.js?rev=20261230-input-wrap"></script>
   <script src="/static/ambient.js?rev=20261223-ambient-175"></script>
 </body>
 </html>

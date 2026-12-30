@@ -19,7 +19,7 @@
 | `max_level` | 20（0–100 尺度，上限可调） |
 | `max_command_ms` | 3000 |
 | `min_interval_ms` | 700 |
-| `session_cap_ms` | 会话总时长上限 |
+| `session_cap_ms` | 兼容字段（默认 0）；核心不据此停止，界面也不显示倒计时 |
 | `cooldown_ms` | 0 |
 | `watchdog_ms` | 2000（设备守护看门狗） |
 
@@ -29,7 +29,7 @@
 2. 系统停止 / 服务关闭（`system`）。
 3. 看门狗超时（`watchdog`）。
 4. 设备失联（`device_disconnected` → 自动归零）。
-5. 命令/会话到期（`expire` / `session_cap`）。
+5. 命令到期（`expire`）；`timer.session_cap` 只是旧协议兼容事件，不改变状态。
 6. 手动接管：接管者显式停止或切换控制权。
 
 停止之后：

@@ -183,4 +183,15 @@ async function loadAmbient(storage) {
   }
 }
 
+{
+  // 界面只显示已运行时长；不再显示不存在的 20 分钟硬上限。
+  const html = fs.readFileSync(path.join(web, "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(web, "app.js"), "utf8");
+  assert.match(html, /id="sessionTimer"[^>]*>已运行 00:00</);
+  assert.ok(!html.includes("20:00"), "index.html 不应再显示 20 分钟倒计时");
+  assert.ok(!app.includes("/ 20:00"), "app.js 不应再拼接 20 分钟上限");
+  assert.ok(html.includes("本地软件无法验证真实年龄"), "年龄确认应如实说明无法核验");
+  assert.ok(html.includes("本地软件无法核验真实年龄"), "年龄确认应如实说明无法核验");
+}
+
 console.log("web smoke ok: ambient.js 初始化/偏好/关闭态 + 正式版已移除测试工具与陪伴音效 + 屏幕/配对重置约束 + 连续对话入口/硬打断约束");

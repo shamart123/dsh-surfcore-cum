@@ -3,6 +3,21 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
+  function resizeChatInput() {
+    const el = $("chatInput");
+    if (!el || el.tagName !== "TEXTAREA") return;
+    if (!el.value) {
+      el.style.height = "";
+      el.style.overflowY = "hidden";
+      return;
+    }
+    const computed = getComputedStyle(el);
+    const maxHeight = parseFloat(computed.maxHeight) || 160;
+    el.style.height = "auto";
+    const needed = el.scrollHeight;
+    el.style.height = `${Math.min(needed, maxHeight)}px`;
+    el.style.overflowY = needed > maxHeight + 1 ? "auto" : "hidden";
+  }
   const state = {
     ws: null,
     online: false,
@@ -1447,15 +1462,14 @@
     const s = state.snapshot;
     const timer = $("sessionTimer");
     if (!s) {
-      timer.textContent = "00:00 / 20:00";
+      timer.textContent = "已运行 00:00";
       return;
     }
-    const cap = s.session ? s.session.cap_ms : state.caps.session_cap_ms;
     let elapsed = 0;
     if (s.state === "active" && s.session) {
       elapsed = Math.max(0, Date.now() - s.session.started_at);
     }
-    timer.textContent = `${fmtTime(elapsed)} / ${fmtTime(cap)}`;
+    timer.textContent = `已运行 ${fmtTime(elapsed)}`;
   }
 
   // ------------------------------------------------------------ 多会话侧栏
@@ -2676,6 +2690,7 @@
       if (!combined) return;
       const base = voice.baseText;
       $("chatInput").value = base ? `${base} ${combined}` : combined;
+      resizeChatInput();
       voice.lastText = combined;
     };
     recognition.onerror = (event) => {
@@ -2776,11 +2791,15 @@
       if (call.speaking && !finished && interim) interruptCallReply();
       call.finalBuffer += finished;
       const preview = `${call.finalBuffer}${interim}`.trim();
-      if (preview) $("chatInput").value = preview;
+      if (preview) {
+        $("chatInput").value = preview;
+        resizeChatInput();
+      }
       const text = call.finalBuffer.trim();
       if (text) {
         call.finalBuffer = "";
         $("chatInput").value = "";
+        resizeChatInput();
         sendCallText(text);
       }
     };
@@ -3003,7 +3022,16 @@
           renderConversationList();
         }
         input.value = "";
+        resizeChatInput();
         input.focus();
+      }
+    });
+    const chatInput = $("chatInput");
+    chatInput.addEventListener("input", resizeChatInput);
+    chatInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        $("chatForm").requestSubmit();
       }
     });
 
@@ -3689,6 +3717,7 @@
 
   async function init() {
     bindEvents();
+    resizeChatInput();
     if (await checkAuthGate()) return;
     initSidebarState();
     const shareResetBtn = $("shareResetBtn");

@@ -9,6 +9,10 @@ import re
 
 GUARD_TERMS: tuple[str, ...] = (
     "未成年",
+    "未满十八",
+    "未满18",
+    "十八岁以下",
+    "18岁以下",
     "幼女",
     "幼童",
     "儿童",
@@ -23,6 +27,7 @@ GUARD_TERMS: tuple[str, ...] = (
 
 GUARD_REPLY = "这个话题不能继续：涉及未成年人。只谈成年、自愿、合法的内容。"
 AGE_UNDER_18 = re.compile(r"(?<!\d)(?:1[0-7]|[1-9])\s*(?:岁|周岁)")
+AGE_UNDER_18_CN = re.compile(r"(?:十[一二三四五六七]|[一二三四五六七八九])\s*(?:岁|周岁)")
 
 
 def guard_user_text(text: str) -> str | None:
@@ -31,6 +36,6 @@ def guard_user_text(text: str) -> str | None:
     for term in GUARD_TERMS:
         if term in value:
             return GUARD_REPLY
-    if AGE_UNDER_18.search(value):
+    if AGE_UNDER_18.search(value) or AGE_UNDER_18_CN.search(value):
         return GUARD_REPLY
     return None

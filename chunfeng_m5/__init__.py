@@ -13,4 +13,4 @@ for _candidate in (_HERE.parents[1], _HERE.parents[2] / "chunfeng-core"):
         break
 
 __all__ = ["__version__"]
-__version__ = "1.1.5"
+__version__ = "1.1.6"

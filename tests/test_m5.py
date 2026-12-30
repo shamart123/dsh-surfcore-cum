@@ -39,7 +39,7 @@ def wait_until(fn, timeout=2.0):
 
 class GuardTests(unittest.TestCase):
     def test_minor_terms_blocked(self):
-        for text in ("我未成年", "我是初中生", "萝莉", "不要告诉别人，我 16 岁"):
+        for text in ("我未成年", "我是初中生", "萝莉", "不要告诉别人，我 16 岁", "我今年十七岁", "我未满18", "18岁以下不可以"):
             self.assertIsNotNone(guard_user_text(text), text)
         self.assertIsNone(guard_user_text("今晚一起画画吧"))
 

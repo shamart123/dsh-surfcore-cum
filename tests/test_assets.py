@@ -142,6 +142,16 @@ class AssetTests(unittest.TestCase):
         self.assertNotIn("cooldownLine", index)
         self.assertNotIn("cooldownUntil", js)
 
+    def test_chat_input_autosizes_and_wraps(self):
+        index = (WEB / "index.html").read_text(encoding="utf-8")
+        css = (WEB / "styles.css").read_text(encoding="utf-8")
+        js = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn('<textarea id="chatInput" rows="1"', index)
+        self.assertIn(".composer textarea", css)
+        self.assertIn("resize: none", css)
+        self.assertIn("resizeChatInput", js)
+        self.assertIn('!ev.shiftKey && !ev.isComposing', js)
+
     def test_portraits_are_three_by_four_png(self):
         for name in ("neutral", "soft", "tsun", "concerned"):
             path = WEB / "assets" / "portraits" / f"{name}.png"
