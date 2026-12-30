@@ -37,7 +37,7 @@ MIRRORED_FILES = (
 )
 KINDS = {"vibration", "suction", "rotation", "linear"}
 CORE_STOP_REASONS = {
-    "button", "watchdog", "device_lost", "system",
+    "button", "watchdog", "device_lost", "session_cap", "system",
 }
 EVENTS = {
     "device.connected", "device.disconnected", "message", "turn.reply",

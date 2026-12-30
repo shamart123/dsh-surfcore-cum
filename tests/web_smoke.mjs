@@ -184,12 +184,13 @@ async function loadAmbient(storage) {
 }
 
 {
-  // 界面只显示已运行时长；不再显示不存在的 20 分钟硬上限。
+  // 设备连续活跃 20 分钟自动停机；界面显示已运行/上限并展示 session_cap 停机原因。
   const html = fs.readFileSync(path.join(web, "index.html"), "utf8");
   const app = fs.readFileSync(path.join(web, "app.js"), "utf8");
-  assert.match(html, /id="sessionTimer"[^>]*>已运行 00:00</);
-  assert.ok(!html.includes("20:00"), "index.html 不应再显示 20 分钟倒计时");
-  assert.ok(!app.includes("/ 20:00"), "app.js 不应再拼接 20 分钟上限");
+  assert.match(html, /id="sessionTimer"[^>]*>已运行 00:00 \/ 20:00</);
+  assert.ok(app.includes("session_cap"), "app.js 应展示 session_cap 停止原因");
+  assert.ok(app.includes("session.cap_ms") || app.includes("caps.session_cap_ms"), "计时上限应读取会话/配置");
+  assert.ok(html.includes("达到 20:00 会自动停机"), "计时器说明应写明自动停机");
   assert.ok(html.includes("本地软件无法验证真实年龄"), "年龄确认应如实说明无法核验");
   assert.ok(html.includes("本地软件无法核验真实年龄"), "年龄确认应如实说明无法核验");
 }

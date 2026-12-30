@@ -147,7 +147,7 @@
           "required": ["reason"],
           "properties": {
             "reason": {
-        "enum": ["button", "watchdog", "device_lost", "system"]
+        "enum": ["button", "watchdog", "device_lost", "system", "session_cap"]
             }
           }
         }
@@ -228,7 +228,7 @@
           "required": ["reason", "at"],
           "properties": {
             "reason": {
-        "enum": ["button", "watchdog", "device_lost", "system", "shutdown"]
+        "enum": ["button", "watchdog", "device_lost", "system", "session_cap", "shutdown"]
             },
             "at": { "type": "integer", "minimum": 0 }
           }

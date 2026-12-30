@@ -201,6 +201,7 @@ class ChunfengApp:
         self._system_seq = 0
         self._service_seq = 0
         self._turn_seq = 0
+        self._timer_broadcast_second = -1
         # ---- 连续通话：服务端流式输出与“用户开口即硬打断”
         self._call_mode = False
         self._active_stream: dict[str, Any] | None = None
@@ -393,6 +394,13 @@ class ChunfengApp:
             now = int(now_ms) if now_ms is not None else self._now()
             self.queue.tick(now)
             self._flush_locked()
+            if self.machine.state == "active":
+                second = int(self.machine.elapsed_ms // 1000)
+                if second != self._timer_broadcast_second:
+                    self._timer_broadcast_second = second
+                    self._broadcast(self._envelope("state.snapshot", self._state_payload_locked()))
+            else:
+                self._timer_broadcast_second = -1
             self._maybe_followup_locked(now)
             self._maybe_idle_proactive_locked(now)
 
@@ -1352,7 +1360,7 @@ class ChunfengApp:
                         "ai_sensitivity": self._ai_sensitivity_percent(),
                     },
                 }
-            elapsed = machine.now - session["started_at"] if session else 0
+            elapsed = machine.elapsed_ms if session else 0
             ctx = self.context.resolve(use_cache_only=True)
             recent = self.store.recent_messages(60, conv_id)
             history = recent[-20:]

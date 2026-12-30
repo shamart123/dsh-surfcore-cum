@@ -90,6 +90,7 @@
 
   const STOP_REASON_TEXT = {
     button: "停止按钮",
+    session_cap: "连续使用到点（自动停机）",
     watchdog: "看门狗（硬件归零）",
     device_lost: "设备掉线（硬件归零）",
     system: "系统兜底",
@@ -1462,14 +1463,12 @@
     const s = state.snapshot;
     const timer = $("sessionTimer");
     if (!s) {
-      timer.textContent = "已运行 00:00";
+      timer.textContent = "已运行 00:00 / 20:00";
       return;
     }
-    let elapsed = 0;
-    if (s.state === "active" && s.session) {
-      elapsed = Math.max(0, Date.now() - s.session.started_at);
-    }
-    timer.textContent = `已运行 ${fmtTime(elapsed)}`;
+    const cap = Number(s.session && s.session.cap_ms) || Number(s.caps && s.caps.session_cap_ms) || 1200000;
+    const elapsed = s.state === "active" && s.session ? Math.max(0, Number(s.session.elapsed_ms) || 0) : 0;
+    timer.textContent = `已运行 ${fmtTime(elapsed)} / ${fmtTime(cap)}`;
   }
 
   // ------------------------------------------------------------ 多会话侧栏

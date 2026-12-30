@@ -1,5 +1,7 @@
 # local runtime data and user content
 data/
+!core_tests/data/
+!core_tests/data/**
 data-backup-*/
 backups/
 install-backups/

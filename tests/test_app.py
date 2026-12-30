@@ -160,12 +160,39 @@ class AppTests(unittest.TestCase):
         self.assertEqual(app.machine.state, "idle")
         self.assertEqual(app.machine.audit, [])
 
-    def test_tick_session_cap_does_not_stop(self):
+    def test_tick_without_output_does_not_stop_for_session_cap(self):
         app = self.make_app(caps={"session_cap_ms": 1000, "cooldown_ms": 500})
         app.handle_envelope(envelope("session.start", {"controller": "ai"}, "s1"))
         app.tick(2000)
         self.assertEqual(app.machine.state, "active")
         self.assertIsNone(app.machine.stop)
+
+    def test_session_cap_stops_active_output_and_requires_manual_resume(self):
+        app = self.make_app(caps={"session_cap_ms": 1000, "cooldown_ms": 0})
+        app.handle_envelope(envelope("session.start", {"controller": "manual"}, "s1"))
+        app.machine.queue.append({"kind": "vibration", "level": 10, "duration_ms": 1000})
+        app.tick(1000)
+        app.tick(2000)
+        self.assertEqual(app.machine.state, "stopped")
+        self.assertEqual(app.machine.stop["reason"], "session_cap")
+        self.assertEqual(app.machine.outputs, {"vibration": 0, "suction": 0})
+        self.assertEqual(app.machine.last_error, None)
+        app.handle_envelope(envelope("session.start", {"controller": "ai"}, "s2"))
+        self.assertEqual(app.machine.state, "stopped")
+        self.assertEqual(app.machine.last_error, "must_resume_first")
+        app.handle_envelope(envelope("session.resume", {}, "r1"))
+        self.assertEqual(app.machine.state, "connected")
+
+    def test_session_usage_timer_broadcast_uses_machine_elapsed(self):
+        app = self.make_app(caps={"session_cap_ms": 10000, "cooldown_ms": 0})
+        client = FakeClient()
+        app.clients.add(client)
+        app.handle_envelope(envelope("session.start", {"controller": "manual"}, "s1", ts=1000))
+        app.machine.queue.append({"kind": "vibration", "level": 10, "duration_ms": 5000})
+        app.tick(2000)
+        snapshots = [m for m in client.sent if m.get("type") == "state.snapshot"]
+        self.assertTrue(snapshots)
+        self.assertIn("elapsed_ms", snapshots[-1]["payload"]["session"])
 
     def test_same_timestamp_button_stop_priority_through_app_queue(self):
         app = self.make_app()

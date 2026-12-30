@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chunfeng.local/contracts/device.schema.json",
+  "title": "春风第三阶段 · 核心 ↔ 设备守护 消息（v1）",
+  "description": "本机核心服务与唯一碰设备的守护进程之间的消息。v1 传输：核心把守护进程作为子进程拉起，双方用 stdio 一行一条 JSON（UTF-8，换行分隔）；管道断开即心跳丢失，守护进程必须立即归零并退出。以后换成本机 WebSocket 也只换传法，不换消息。",
+  "type": "object",
+  "required": ["v", "type", "id", "ts", "payload"],
+  "properties": {
+    "v": { "const": 1 },
+    "type": { "type": "string" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "ts": { "type": "integer", "minimum": 0 },
+    "reply_to": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "title": "核心 → 守护：握手（第一条消息）",
+      "properties": {
+        "type": { "const": "hello" },
+        "payload": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "守护 → 核心：就绪；带上自己的绝对上限，核心上限不得高于它",
+      "properties": {
+        "type": { "const": "ready" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["protocol", "backend", "watchdog_ms", "limits"],
+          "properties": {
+            "protocol": { "const": 1 },
+            "backend": { "enum": ["mock", "intiface", "dk-ptpro"] },
+            "watchdog_ms": { "type": "integer", "minimum": 1 },
+            "limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["max_level", "max_command_ms", "min_interval_ms"],
+              "properties": {
+                "max_level": { "type": "integer", "minimum": 0, "maximum": 100 },
+                "max_command_ms": { "type": "integer", "minimum": 1 },
+                "min_interval_ms": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 守护：扫一下附近/可用的设备",
+      "properties": {
+        "type": { "const": "scan" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "duration_ms": { "type": "integer", "minimum": 100, "maximum": 60000 }
+          }
+        }
+      }
+    },
+    {
+      "title": "守护 → 核心：扫到的设备列表",
+      "properties": {
+        "type": { "const": "device.list" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["devices"],
+          "properties": {
+            "devices": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "name", "backend", "kinds", "battery"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "name": { "type": "string", "minLength": 1 },
+                  "backend": { "enum": ["mock", "intiface", "dk-ptpro"] },
+                  "kinds": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": { "enum": ["vibration", "suction", "rotation", "linear"] }
+                  },
+                  "battery": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 守护：连一台设备",
+      "properties": {
+        "type": { "const": "connect" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["device_id"],
+          "properties": {
+            "device_id": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 守护：断开设备",
+      "properties": {
+        "type": { "const": "disconnect" },
+        "payload": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "核心 → 守护：允许输出（只有显式开始一场时才发；心跳必须新鲜）",
+      "properties": {
+        "type": { "const": "arm" },
+        "payload": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "核心 → 守护：下发一条设备命令（守护还会按自身绝对上限再钳一次）",
+      "properties": {
+        "type": { "const": "set" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "level", "duration_ms"],
+          "properties": {
+            "kind": { "enum": ["vibration", "suction", "rotation", "linear"] },
+            "level": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "duration_ms": { "type": "integer", "minimum": 1, "maximum": 600000 }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 守护：立即全归零并进入不允许输出（最高优先）",
+      "properties": {
+        "type": { "const": "stop_all" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason"],
+          "properties": {
+            "reason": {
+        "enum": ["button", "watchdog", "device_lost", "system", "session_cap"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "核心 → 守护：心跳（每 500 毫秒一次；守护不回消息）",
+      "properties": {
+        "type": { "const": "heartbeat" },
+        "payload": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "核心 → 守护：收工（先归零再退出）",
+      "properties": {
+        "type": { "const": "shutdown" },
+        "payload": { "type": "object", "additionalProperties": false, "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "守护 → 核心：设备状态（连接、电量、当前输出、是否允许输出）",
+      "properties": {
+        "type": { "const": "device.state" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["connected", "id", "name", "kinds", "battery", "outputs", "armed", "last_error"],
+          "properties": {
+            "connected": { "type": "boolean" },
+            "id": { "type": ["string", "null"] },
+            "name": { "type": ["string", "null"] },
+            "kinds": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "enum": ["vibration", "suction", "rotation", "linear"] }
+            },
+            "battery": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+            "outputs": {
+              "type": "object",
+              "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 100 }
+            },
+            "armed": { "type": "boolean" },
+            "last_error": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    {
+      "title": "守护 → 核心：一条命令已真正下发（数值是钳制后的实际值）",
+      "properties": {
+        "type": { "const": "command.result" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["applied"],
+          "properties": {
+            "applied": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "level", "duration_ms"],
+              "properties": {
+                "kind": { "enum": ["vibration", "suction", "rotation", "linear"] },
+                "level": { "type": "integer", "minimum": 0, "maximum": 100 },
+                "duration_ms": { "type": "integer", "minimum": 1, "maximum": 600000 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "守护 → 核心：已停机（看门狗触发时也会由守护主动上报）",
+      "properties": {
+        "type": { "const": "stopped" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "at"],
+          "properties": {
+            "reason": {
+        "enum": ["button", "watchdog", "device_lost", "system", "session_cap", "shutdown"]
+            },
+            "at": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    {
+      "title": "守护 → 核心：出错",
+      "properties": {
+        "type": { "const": "error" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "enum": ["device_not_connected", "not_armed", "lease_expired", "unsupported_capability", "invalid_command", "internal_error"]
+            },
+            "message": { "type": "string", "minLength": 1, "maxLength": 500 }
+          }
+        }
+      }
+    }
+  ]
+}

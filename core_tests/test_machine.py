@@ -61,17 +61,75 @@ class TestMachineEdges(unittest.TestCase):
         self.assertEqual(m.last_error, "invalid_model_output")
         self.assertFalse(any(e["type"] == "set" for e in m.effects))
 
-    def test_ui_disconnect_and_session_cap_do_not_stop(self):
+    def test_ui_disconnect_does_not_stop_and_session_cap_event_stops_once(self):
         m = active()
         m.handle_event("ui.disconnected")
         self.assertEqual(m.state, "active")
         self.assertIsNone(m.stop)
         m.handle_event("timer.session_cap")
-        self.assertEqual(m.state, "active")
-        self.assertIsNone(m.stop)
+        self.assertEqual(m.state, "stopped")
+        self.assertEqual(m.stop["reason"], "session_cap")
+        self.assertTrue(m.stop["manual_resume_required"])
+        self.assertEqual(m.outputs, {"vibration": 0, "suction": 0})
+        # 已停后再收到旧到点事件不重复停止、不覆盖原因
+        m.handle_event("timer.session_cap")
+        self.assertEqual(m.stop["reason"], "session_cap")
+        self.assertEqual(sum(1 for a in m.audit if a["reason"] == "session_cap"), 1)
         m.handle_event("stop.hotkey")
+        self.assertEqual(m.state, "stopped")
+
+    def test_session_cap_counts_active_output_time_only(self):
+        m = active(caps={"session_cap_ms": 5000})
+        m._tick()
+        m.now += 5000
+        m._tick()
         self.assertEqual(m.state, "active")
-        self.assertIsNone(m.stop)
+        self.assertEqual(m.elapsed_ms, 0)
+        m.queue.clear()
+        m.queue.append({
+            "kind": "vibration",
+            "level": 10,
+            "duration_ms": 3000,
+        })
+        m._tick()  # 在 t=0 下发，设备开始输出
+        m.now += 1000
+        m._tick()
+        self.assertEqual(m.state, "active")
+        self.assertGreater(m.elapsed_ms, 0)
+        self.assertLess(m.elapsed_ms, 3000)
+        m.now += 3000
+        m._tick()
+        self.assertLessEqual(m.elapsed_ms, 5000)
+
+    def test_session_cap_auto_stop_blocks_ai_and_manual_until_resume(self):
+        m = active(caps={"session_cap_ms": 5000})
+        m.queue.clear()
+        m.queue.append({"kind": "vibration", "level": 10, "duration_ms": 5000})
+        m._tick()
+        m.now = 5000
+        m._tick()
+        self.assertEqual(m.state, "stopped")
+        self.assertEqual(m.stop["reason"], "session_cap")
+        m.handle_event("stop.request", {"source": "button"})
+        self.assertEqual(m.stop["reason"], "session_cap")
+        m.handle_event("message", {
+            "v": 1, "type": "session.start", "id": "s2", "ts": m.now,
+            "payload": {"controller": "ai"},
+        })
+        self.assertEqual(m.state, "stopped")
+        self.assertEqual(m.last_error, "must_resume_first")
+
+    def test_session_timer_resets_after_idle_gap(self):
+        m = active(caps={"session_cap_ms": 10000})
+        m.queue.clear()
+        m.queue.append({"kind": "vibration", "level": 10, "duration_ms": 1000})
+        m._tick()
+        m.now += 1000
+        m._tick()
+        self.assertGreater(m.elapsed_ms, 0)
+        m.now += 130_000
+        m._tick()
+        self.assertEqual(m.elapsed_ms, 0)
 
     def test_invalid_model_output_discards_whole_turn(self):
         m = active()

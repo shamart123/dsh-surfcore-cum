@@ -3,7 +3,7 @@
 SessionMachine 是单事件同步状态机，不负责时间戳排序。本模块提供串行事件队列：
 - 同一时间戳的事件按「停止类优先」处理（session-state.md 第 7 节硬性要求）；
 - 停止类事件只包括看门狗超时、设备掉线和 message 里的 stop.request（页面停止按钮）；
-  热键、单场到点、界面断开和聊天文本都不参与停止判定；
+  会话连续活跃到点由状态机在 timer.tick 中累计并自动停机；热键、界面断开和聊天文本不参与停止判定；
 - 同一时间戳的同类事件按提交顺序稳定排序；
 - 事件时间戳不早于状态机当前时间（旧时间戳按当前时间处理，不倒退时钟）。
 """
@@ -117,7 +117,7 @@ class EventQueue:
     def tick(self, now_ms: int) -> list[QueuedEvent]:
         """推进时钟并生成到期的计时事件，再处理全部事件。
 
-        不再按单场时长自动停止；只按到期的冷却计时与 timer.tick 推进。
+        推进时钟并用 timer.tick 驱动到期/活跃计时；连续活跃达到 session_cap_ms 由核心停机。
         """
         now = int(now_ms)
         if now > self.machine.now:

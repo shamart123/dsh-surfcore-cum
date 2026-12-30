@@ -99,7 +99,7 @@ class QueueOrderTest(unittest.TestCase):
         self.assertTrue(is_stop_event("message", {"type": "stop.request", "payload": {"source": "button"}}))
         self.assertFalse(is_stop_event("message", {"type": "ping", "payload": {}}))
 
-    def test_tick_does_not_generate_session_cap_stop(self) -> None:
+    def test_tick_without_active_output_does_not_count_session_cap(self) -> None:
         machine = SessionMachine(
             state="active",
             device_connected=True,
@@ -114,6 +114,23 @@ class QueueOrderTest(unittest.TestCase):
         self.assertEqual(machine.state, "active")
         self.assertIsNone(machine.stop)
         self.assertEqual(machine.last_error, None)
+
+    def test_tick_stops_active_device_at_session_cap(self) -> None:
+        machine = SessionMachine(
+            state="active",
+            device_connected=True,
+            control_owner="manual",
+            caps={"session_cap_ms": 1000},
+            session_id="s1",
+            now=0,
+        )
+        queue = EventQueue(machine)
+        machine.queue.append({"kind": "vibration", "level": 10, "duration_ms": 1000})
+        queue.tick(0)  # 先在 t=0 下发，设备才真正开始输出并进入活跃计时
+        queue.tick(1000)
+        self.assertEqual(machine.state, "stopped")
+        self.assertEqual(machine.stop["reason"], "session_cap")
+        self.assertEqual(machine.outputs, {"vibration": 0, "suction": 0})
 
     def test_tick_dispatches_queued_commands(self) -> None:
         machine = SessionMachine(

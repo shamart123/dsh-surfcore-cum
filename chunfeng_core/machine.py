@@ -23,8 +23,9 @@ DEFAULT_CAPS: dict[str, int] = {
     "cooldown_ms": 0,
 }
 DEFAULT_DEVICE_KINDS = ("vibration", "suction")
-# 聊天文本不在这里做任何停词/关键词判断：自然语言的含义由模型结合上下文理解，
-    # 停止设备只有用户按页面「停止」按钮这一条主动入口；硬件掉线/看门狗只做归零兜底。
+# 聊天文本不在这里做任何停词/关键词判断：自然语言的含义由模型结合上下文理解。
+# 停止设备有两条确定性路径：用户停止按钮、设备连续活跃达到 session_cap_ms；
+# 硬件掉线/看门狗只做归零兜底，任何停止路径都必须由用户手动恢复后重新开始。
 
 
 class SessionMachine:
@@ -94,6 +95,9 @@ class SessionMachine:
 
         self.outputs: dict[str, int] = {k: 0 for k in self.device_kinds}
         self.active_until: dict[str, int] = {}
+        self._active_from: dict[str, int] = {}
+        self._timer_last_at = self.now
+        self._idle_since: int | None = self.now if state == "active" else None
         self.queue: deque[dict[str, Any]] = deque()
         self.last_command: dict[str, Any] | None = None
         self.last_dispatch_at: int | None = None
@@ -131,7 +135,9 @@ class SessionMachine:
         elif event == "watchdog.timeout":
             self._stop("watchdog")
         elif event == "timer.session_cap":
-            pass
+            if self.state == "active":
+                self.elapsed_ms = self.caps["session_cap_ms"]
+                self._stop("session_cap")
         elif event == "timer.cooldown_end":
             self._cooldown_end()
         elif event == "timer.tick":
@@ -204,7 +210,10 @@ class SessionMachine:
         for kind in self.outputs:
             self.outputs[kind] = 0
         self.active_until.clear()
+        self._active_from.clear()
         self.held_intents.clear()
+        self._timer_last_at = self.now
+        self._idle_since = None
 
     # ------------------------------------------------------------------ 消息分发
     def _handle_message(self, msg: Any) -> None:
@@ -254,6 +263,7 @@ class SessionMachine:
         self.elapsed_ms = 0
         self.queue.clear()
         self._zero_all()
+        self._idle_since = self.now
 
     def _handle_resume(self) -> None:
         if not self.device_connected:
@@ -364,8 +374,22 @@ class SessionMachine:
         return (self.now - self.last_dispatch_at) >= self.caps["min_interval_ms"]
 
     def _dispatch(self, cmd: dict[str, Any]) -> None:
-        self.outputs[cmd["kind"]] = cmd["level"]
-        self.active_until[cmd["kind"]] = self.now + cmd["duration_ms"]
+        kind = cmd["kind"]
+        if (
+            cmd["level"] > 0
+            and self._idle_since is not None
+            and self.now - self._idle_since >= self.IDLE_RESET_MS
+            and self.elapsed_ms > 0
+        ):
+            self.elapsed_ms = 0
+        self.outputs[kind] = cmd["level"]
+        if cmd["level"] > 0:
+            self.active_until[kind] = self.now + cmd["duration_ms"]
+            self._active_from[kind] = self.now
+            self._idle_since = None
+        else:
+            self.active_until.pop(kind, None)
+            self._active_from.pop(kind, None)
         self.last_command = dict(cmd)
         self.last_dispatch_at = self.now
         self.effects.append({
@@ -381,11 +405,70 @@ class SessionMachine:
             if self.now >= self.active_until[kind]:
                 self.outputs[kind] = 0
                 del self.active_until[kind]
+                self._active_from.pop(kind, None)
+
+    IDLE_RESET_MS = 120_000
+
+    def _active_duration_between(self, start: int, end: int) -> int:
+        """计算 [start, end) 内设备实际有输出（或正在执行命令）的毫秒数。"""
+        if end <= start:
+            return 0
+        intervals: list[tuple[int, int]] = []
+        for kind, until in self.active_until.items():
+            if self.outputs.get(kind, 0) <= 0:
+                continue
+            begin = self._active_from.get(kind, start)
+            lo = max(start, begin)
+            hi = min(end, until)
+            if hi > lo:
+                intervals.append((lo, hi))
+        if not intervals:
+            return 0
+        intervals.sort()
+        total = 0
+        cur_lo, cur_hi = intervals[0]
+        for lo, hi in intervals[1:]:
+            if lo <= cur_hi:
+                cur_hi = max(cur_hi, hi)
+            else:
+                total += cur_hi - cur_lo
+                cur_lo, cur_hi = lo, hi
+        total += cur_hi - cur_lo
+        return total
+
+    def _advance_usage_timer(self) -> None:
+        """按设备活跃输出累计使用时长；空闲超过 IDLE_RESET_MS 归零。"""
+        previous_until = list(self.active_until.values())
+        delta = self._active_duration_between(self._timer_last_at, self.now)
+        if delta > 0:
+            self.elapsed_ms = min(
+                self.caps["session_cap_ms"], self.elapsed_ms + delta
+            )
+        self._timer_last_at = self.now
+        self._expire()
+        if self.active_until:
+            self._idle_since = None
+        else:
+            if previous_until:
+                idle_at = min(self.now, max(previous_until))
+                if self._idle_since is None or idle_at > self._idle_since:
+                    self._idle_since = idle_at
+            elif self._idle_since is None:
+                self._idle_since = self.now
+            if (
+                self._idle_since is not None
+                and self.now - self._idle_since >= self.IDLE_RESET_MS
+                and self.elapsed_ms > 0
+            ):
+                self.elapsed_ms = 0
 
     def _tick(self) -> None:
         if self.state != "active":
             return
-        self._expire()
+        self._advance_usage_timer()
+        if self.elapsed_ms >= self.caps["session_cap_ms"]:
+            self._stop("session_cap")
+            return
         if self.queue and self._pace_allowed():
             self._dispatch(self.queue.popleft())
         elif self.hold_ai_intents and self.control_owner == "ai" and not self.queue:
@@ -427,11 +510,15 @@ class SessionMachine:
 
     def snapshot(self) -> dict[str, Any]:
         """协议 state.snapshot 的 payload（不含信封）。"""
+        session = None
+        if self.session:
+            session = dict(self.session)
+            session["elapsed_ms"] = max(0, int(self.elapsed_ms))
         return {
             "state": self.state,
             "control_owner": self.control_owner,
             "stop": dict(self.stop) if self.stop else None,
-            "session": dict(self.session) if self.session else None,
+            "session": session,
             "device": {
                 "connected": self.device_connected,
                 "id": self.device_id,

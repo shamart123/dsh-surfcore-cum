@@ -132,7 +132,7 @@
                   "required": ["reason", "at", "manual_resume_required"],
                   "properties": {
                     "reason": {
-                      "enum": ["button", "watchdog", "device_lost", "system"]
+                      "enum": ["button", "watchdog", "device_lost", "system", "session_cap"]
                     },
                     "at": { "type": "integer", "minimum": 0 },
                     "manual_resume_required": { "const": true }
@@ -150,7 +150,12 @@
                   "properties": {
                     "id": { "type": "string", "minLength": 1 },
                     "started_at": { "type": "integer", "minimum": 0 },
-                    "cap_ms": { "type": "integer", "minimum": 1 }
+                    "cap_ms": { "type": "integer", "minimum": 1 },
+                    "elapsed_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "设备连续活跃输出时长（毫秒），聊天/待机不计时，空闲 120 秒归零"
+                    }
                   }
                 }
               ]
@@ -183,7 +188,7 @@
                 "max_level": { "type": "integer", "minimum": 0, "maximum": 100 },
                 "max_command_ms": { "type": "integer", "minimum": 1 },
                 "min_interval_ms": { "type": "integer", "minimum": 0 },
-                "session_cap_ms": { "type": "integer", "minimum": 1, "description": "保留字段；会话到点不再停止设备" },
+                "session_cap_ms": { "type": "integer", "minimum": 1, "description": "设备连续活跃使用达到该时长后由核心自动停机，进入 stopped 并需手动恢复" },
                 "watchdog_ms": { "type": "integer", "minimum": 1 },
                 "cooldown_ms": { "type": "integer", "minimum": 0, "description": "保留字段；运行时不进入冷却，手动恢复直接回到 connected" }
               }

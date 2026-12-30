@@ -1,6 +1,6 @@
 {
   "name": "dsh-chunfeng",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "description": "春风·伴侣的 DeepSeek Harness 插件入口：在侧边栏一键打开春风本机网页，并随包托管其本机服务与便携 Python 运行时。",
   "license": "MIT",
   "private": true,

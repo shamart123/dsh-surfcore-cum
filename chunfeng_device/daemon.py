@@ -17,6 +17,7 @@ STOP_ALL_REASONS = {
     "watchdog",
     "device_lost",
     "system",
+    "session_cap",
 }
 KINDS = {"vibration", "suction", "rotation", "linear"}
 

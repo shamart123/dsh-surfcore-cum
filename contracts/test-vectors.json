@@ -613,7 +613,7 @@
     },
     {
       "id": "CAP-01",
-      "title": "旧 session_cap 到点事件不再强制停",
+      "title": "session_cap 到点事件触发自动停机并需手动恢复",
       "initial": {
         "state": "active",
         "control_owner": "ai",
@@ -626,15 +626,17 @@
         }
       ],
       "expect": {
-        "state": "active",
-        "control_owner": "ai",
-        "stop_reason": null,
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "session_cap",
+        "manual_resume_required": true,
         "model_calls": 0,
         "device_levels": {
           "vibration": 0,
           "suction": 0
         },
-        "queue_empty": true
+        "queue_empty": true,
+        "audit_contains": ["session_cap"]
       }
     },
     {

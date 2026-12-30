@@ -33,7 +33,7 @@ M5 在 M1–M4 的安全底座、设备守护和界面上接入了**正式人格
 
 `python start_chunfeng.py --clean-test-settings` 可在启动前关闭数据库里保存的测试开关（开发管理员模式、屏幕共看、云端同意），**不动聊天记录、模型配置和 API Key**。常用参数：`--port 8766`、`--db <数据库路径>`、`--device mock|intiface|dk-ptpro`、`--no-browser`。
 
-> 正式默认值：年龄未确认、`dev_mode=false`、`screen.enabled=false`、`screen.cloud_consent=false`，核心生效上限 `20 / 3000ms / 700ms / 2000ms`；`session_cap_ms`/`cooldown_ms` 仅作协议兼容字段（默认 `0`，不生效，不会自动到时停止）。之前的测试数据库可能还保留旧测试开关；启动器发现后会给出提醒和清理命令。
+> 正式默认值：年龄未确认、`dev_mode=false`、`screen.enabled=false`、`screen.cloud_consent=false`，核心生效上限 `20 / 3000ms / 700ms / 2000ms`；`session_cap_ms` 默认 `1200000`（20 分钟），按**设备连续活跃使用时长**累计，达到上限自动停机并进入 `stopped`，需手动恢复后才能重新开始；聊天/待机（设备输出为 0）不计时，空闲 2 分钟累计时长归零。`cooldown_ms` 仅作协议兼容字段（默认 `0`，不生效）。之前的测试数据库可能还保留旧测试开关；启动器发现后会给出提醒和清理命令。
 
 ### 桌面快捷方式（发布给他人时）
 
@@ -123,7 +123,7 @@ python -m chunfeng_m5 --db <数据库路径>
 22. **手动把当前分支载入长期记忆**：设置 →「开发管理员模式」里新增「把当前分支整条对话载入记忆卡」按钮（开发管理员模式可保持开启）。确认后会读取当前会话分支的整条对话（用户与 AI 消息，跳过系统提示与空消息，保留原始时间戳），经 SurfCore 的 `POST /memory/import` 显式写入记忆卡并执行一次记忆维护；只处理当前分支，不影响其他分支，也不改动开发管理员模式/自动记忆开关、设备或当前会话上下文。需要 SurfCore 0.8.9 且已安装带 `/memory/import` 的春风 carrier 补丁（旧 carrier 会明确提示 404/未兼容）。已导入的内容由 SurfCore 侧按原始日期+发送者+文本去重。
 23. **导出当前对话**：主界面左侧会话栏底部提供「导出 TXT / 导出 JSON」按钮，将当前分支的全部消息（角色、正文、时间）导出为本地文件；只读导出，不请求模型、不修改数据库、对话记录和记忆，不影响其他会话或设备状态。接口为 `GET /api/conversation/export?format=txt|json&conversation_id=...`，沿用本机/Tailscale 配对鉴权，以附件下载返回。
 
-运行时不再进入冷却：新会话不会写入 `cooldown`，手动恢复（`session.resume`）直接回到 `connected`，仍需手动开始新会话；`cooldown_ms` / `session_cap_ms` 只保留为协议兼容字段（默认 0，不生效）。停止只暂停设备上的亲密，不是对话结束：可以继续聊天、接话、聊别的或安静待着，本地模式也能继续沉默续句，但不会有设备意图，AI 不会因此沉默或把对话收掉，也不会输出任何停止字段。关闭/刷新页面或最后一个页面断开不会停止设备。
+运行时不再进入冷却：新会话不会写入 `cooldown`，手动恢复（`session.resume`）直接回到 `connected`，仍需手动开始新会话；`cooldown_ms` 仅作协议兼容字段（默认 0，不生效）。停止只暂停设备上的输出，不是对话结束：可以继续聊天、接话、聊别的或安静待着，本地模式也能继续沉默续句，但不会有设备意图，AI 不会因此沉默或把对话收掉，也不会输出任何停止字段。关闭/刷新页面或最后一个页面断开不会停止设备。设备连续活跃使用达到 `session_cap_ms`（默认 20 分钟）会由底层状态机自动停机，界面显示“已运行 mm:ss / 20:00”，停止后同样需手动恢复，AI 也不能自行续上。
 
 ### 人格、记忆与模型（M5）
 
@@ -173,7 +173,7 @@ chunfeng-m5/
 
 核心状态机、上限、事件队列来自随包的 `chunfeng_core/`（M1/M2），界面层没有重新实现安全判定。所有对话/状态/设备变化都通过 `EventQueue` 串行落入 `SessionMachine`；同一时间戳的停止类事件优先（见 `contracts/m3-event-queue.md`）。
 
-**协议**：WebSocket 信封 `{v:1, type, id, ts, payload}`，事件包括 `state.snapshot`、`device.state`、`message`、`error`、`pong`。停止入口只有页面上的停止按钮（通过 WS 发送 `stop.request`）；`POST /api/debug/action` 只接受 `connect` / `disconnect`，`/api/mock` 也只接受 `connect` / `disconnect`；模型输出、聊天、语音、页面断开、`session_cap`、热键都不触发停止。核心通过 `DeviceClient` 把 `set` / `stop_all` / `arm` / `heartbeat` 以 `device.schema.json` 信封发给设备守护；守护侧还有独立上限、租约、节拍和心跳看门狗，管道断开会自动归零退出。
+**协议**：WebSocket 信封 `{v:1, type, id, ts, payload}`，事件包括 `state.snapshot`、`device.state`、`message`、`error`、`pong`。停止入口包括页面上的停止按钮（通过 WS 发送 `stop.request`）以及核心的 `session_cap` 连续活跃到点自动停机；`POST /api/debug/action` 只接受 `connect` / `disconnect`，`/api/mock` 也只接受 `connect` / `disconnect`；模型输出、聊天、语音、页面断开、热键都不触发停止。核心通过 `DeviceClient` 把 `set` / `stop_all` / `arm` / `heartbeat` 以 `device.schema.json` 信封发给设备守护；守护侧还有独立上限、租约、节拍和心跳看门狗，管道断开会自动归零退出。
 
 **人设/Brain**：`brain.py` 的 `BrainProvider` 是可替换口；`SurfCoreBrain` 在发现宿主时调用 SurfCore `pet-api/chat` 并把 `device_intents` 交给核心安全层；`ModelBrain` 只在未走 SurfCore 时负责 OpenAI 兼容请求；`PlaceholderBrain` 最后兜底。上下文包装由 `persona.ContextProvider` 统一处理，界面来源显示 `builtin` / `surfcore` / `local`，契约对应 `contracts/persona-provider.md`。
 
@@ -245,4 +245,4 @@ python tools\smoke_full_flow.py 8791 --expect-clean
 - **其他后续**：排行榜、云端账号/跨机同步、手机原生端、身体传感器、自定义人设等只保留表/接口/协议位置，不在 M5.5 实现。
 - **语音转文字**：M3 已做浏览器端按住说话转文字（依赖浏览器提供的识别服务，可能外发音频，不保存录音）；服务端本地 STT/语音回复仍留到后续，不作为即时停止的替代。
 - **立绘**：主界面立绘下拉可选「表情占位」（neutral/soft/tsun/concerned 随状态切换）、内置原图 `deepseek-maid`（DeepSeek 娘原图），以及自定义图片。原图来自 [ZipZipPipe 的 Pixiv 作品《AI娘化》](https://www.pixiv.net/artworks/148186519)（1152×2048，白底），角色原型为 [上善无形 / 上善](https://space.bilibili.com/4456176)，整理来源为 [shuaizenge/ai-girls](https://github.com/shuaizenge/ai-girls)。绘师采用 **CC BY-NC-SA 4.0**（署名、非商业、相同方式共享），公开分发请保留「上善无形原型 / ZipZipPipe 绘」署名与许可声明，不可商用（作者许可说明见 [NOTICE](https://github.com/shuaizenge/ai-girls/blob/0e4d101171fa1ee6034288748343346131cff62c/NOTICE.md)）。用户提供的截图背景是展示画面叠加层，内置使用的是白底原始立绘文件。旧的 `fish-1/4/5/7` 四张候选立绘已从项目中全部移除。点「＋ 添加图片」可一次导入多张 PNG/JPG/JPEG/WebP/GIF（单张 ≤ 8MB），导入后自动切换到第一张成功导入的图片；也可以把图片直接放进本机数据目录的 `portraits/` 文件夹（默认是 `data/portraits/`，和数据库同级），主界面会在窗口获得焦点、打开设置或每 15 秒自动扫描并显示。自定义图片按实际文件内容校验格式，ID 为 `user-<文件名>`，选择会写入本机设置；未找到文件时回退到表情占位。选中任意非默认立绘后可用「删除当前」移除：自定义图片会从本机磁盘删除，内置立绘只是从本机可选列表隐藏（安装包内文件保留，删除记录保存在本机设置）；「表情占位」不可删除。自定义图片的版权由导入者自行负责。
-- **安全默认值**：强度 20 / 单条 3000ms / 最小间隔 700ms / 看门狗 2000ms 仍是真机实测前的暂定值，不可由模型/对话/人设改。运行时不进入冷却，`cooldown_ms` 与 `session_cap_ms` 仅作协议兼容字段（默认 0，不生效）；**不存在 20 分钟自动停止**，界面只显示已运行时长，停止只由右下角红色按钮触发。
+- **安全默认值**：强度 20 / 单条 3000ms / 最小间隔 700ms / 看门狗 2000ms 仍是真机实测前的暂定值，不可由模型/对话/人设改。运行时不进入冷却，`cooldown_ms` 仅作兼容字段（默认 0，不生效）；设备连续活跃使用到 `session_cap_ms`（默认 20 分钟）会自动停机，聊天/待机不计时，空闲 2 分钟归零；界面显示“已运行 mm:ss / 20:00”，自动停机后需手动恢复。

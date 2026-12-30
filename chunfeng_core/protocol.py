@@ -20,7 +20,7 @@ VOICE_CUES = (
     "after-01-satisfied-hm", "after-02-sigh",
 )
 STOP_REASONS = (
-    "button", "watchdog", "device_lost", "system",
+    "button", "watchdog", "device_lost", "system", "session_cap",
 )
 CONTROL_OWNERS = ("ai", "manual")
 INBOUND_MESSAGE_TYPES = (

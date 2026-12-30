@@ -11,12 +11,12 @@
   处理前把状态机时钟推进到事件的时间戳（旧时间戳不倒退时钟，按当前时刻处理）。
 - `submit_batch(events)` 表示同一入口收到一批事件；每项是 `{event, data?, ts?}`。
   同一批里 `ts` 相同的事件仍按上面的排序规则处理，而不是按到达顺序直接调用状态机。
-- 核心服务的 `tick(now)` 只会生成周期性的 `timer.tick`；`timer.session_cap` 与 `timer.cooldown_end` 仅为旧版本兼容事件，不再产生，也不属于当前停止类。
+- 核心服务的 `tick(now)` 只会生成周期性的 `timer.tick`；`timer.tick` 由状态机按设备活跃输出区间累计会话时长并在达到 `session_cap_ms` 时自动停机；`timer.session_cap` 为旧版本兼容事件（核心仍接受并停止 active），`timer.cooldown_end` 仅服务旧持久化数据。
 
 ## 2. 什么算「停止类事件」
 
-- 直接停止事件：`watchdog.timeout`、`device.disconnected`，以及页面按钮发送的 `stop.request`。`stop.hotkey`、`timer.session_cap`、`ui.disconnected` 属于旧版本兼容事件，仍保留协议解析但不再触发停止。
-- 会话停止只有 `message` 信封里的 `stop.request` 一个入口；`chat.send` 无论文本是什么都不属于停止类，聊天始终进入模型用于对话，模型输出也不存在停止字段。
+- 直接停止事件：`watchdog.timeout`、`device.disconnected`，以及页面按钮发送的 `stop.request`。`stop.hotkey`、`ui.disconnected` 仍保留兼容解析但不触发停止；会话到点自动停机由 `timer.tick` 在状态机内完成，`timer.session_cap` 旧事件也会停止 active。
+- 用户手动停止入口是 `message` 信封里的 `stop.request`；`chat.send` 无论文本是什么都不属于停止类，聊天始终进入模型用于对话，模型输出也不存在停止字段。
 - 其他事件（`message` 的 ping/chat.send/session.start/session.resume/control.set/manual.command、
   `turn.reply`、`device.connected`、`timer.tick`、`timer.cooldown_end`）为非停止类。
 - 停止类优先只影响**同一时间戳**的先后；不同时间戳仍按时间先后。停止类事件之间按提交顺序处理。

@@ -1,0 +1,2748 @@
+{
+  "version": 1,
+  "description": "春风第三阶段 M0 核心状态机一致性向量（第一批）。只覆盖核心会话状态机，不覆盖界面协议信封/状态回包、设备守护、人格来源。事件与结果字段、时钟与初态约定见 README.md 第 7 节。字段 expect/checks[].expect 只列必须检查的那部分，未列出的不检查。",
+  "defaults": {
+    "caps": {
+      "max_level": 20,
+      "max_command_ms": 3000,
+      "min_interval_ms": 700,
+      "session_cap_ms": 1200000,
+      "watchdog_ms": 2000,
+      "cooldown_ms": 1200000
+    },
+    "device": {
+      "id": "mock-1",
+      "name": "Mock",
+      "kinds": [
+        "vibration",
+        "suction"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "CON-01",
+      "title": "设备连上后进 connected，不自动运行",
+      "initial": {
+        "state": "idle",
+        "device_connected": false
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "device.connected"
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "control_owner": null,
+        "stop_reason": null,
+        "session_started": false,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        }
+      }
+    },
+    {
+      "id": "START-01",
+      "title": "没连设备不能开始",
+      "initial": {
+        "state": "idle",
+        "device_connected": false
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.start",
+            "payload": {
+              "controller": "ai"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "idle",
+        "control_owner": null,
+        "session_started": false,
+        "model_calls": 0,
+        "error_code": "device_not_connected"
+      }
+    },
+    {
+      "id": "START-02",
+      "title": "连上设备后由 AI 开始一场",
+      "initial": {
+        "state": "connected",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.start",
+            "payload": {
+              "controller": "ai"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "stop_reason": null,
+        "session_started": true,
+        "error_code": null
+      }
+    },
+    {
+      "id": "CLAMP-01",
+      "title": "模型要 50/100、10000 毫秒：被钳到 20 和 3000",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "过来"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 50,
+                "duration_ms": 10000
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "model_calls": 1,
+        "error_code": null,
+        "device_levels": {
+          "vibration": 20,
+          "suction": 0
+        },
+        "last_command": {
+          "kind": "vibration",
+          "level": 20,
+          "duration_ms": 3000
+        }
+      }
+    },
+    {
+      "id": "CLAMP-02",
+      "title": "手动命令同样被钳到上限",
+      "initial": {
+        "state": "active",
+        "control_owner": "manual",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "manual.command",
+            "payload": {
+              "kind": "suction",
+              "level": 80,
+              "duration_ms": 59000
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "manual",
+        "error_code": null,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 20
+        },
+        "last_command": {
+          "kind": "suction",
+          "level": 20,
+          "duration_ms": 3000
+        }
+      }
+    },
+    {
+      "id": "INTENT-01",
+      "title": "设备不支持的种类直接拒绝，不下发",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "转一下"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "试试。",
+            "device_intents": [
+              {
+                "kind": "rotation",
+                "level": 10,
+                "duration_ms": 500
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "error_code": "unsupported_capability",
+        "model_calls": 1,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "last_command": null
+      }
+    },
+    {
+      "id": "INTENT-02",
+      "title": "模型输出不合格式：整条不执行",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "在吗"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "在。"
+          }
+        }
+      ],
+      "expect": {
+        "error_code": "invalid_model_output",
+        "model_calls": 1,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "last_command": null
+      }
+    },
+    {
+      "id": "STOP-01",
+      "title": "运行中按大按钮：停下、归零、清队、写审计、必须手动恢复",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "button",
+        "manual_resume_required": true,
+        "session_started": false,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "queue_empty": true,
+        "audit_contains": [
+          "button"
+        ]
+      }
+    },
+    {
+      "id": "STOP-02",
+      "title": "聊天文本不再按停词拦截，照常进入模型并只计数",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "停下"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "stop_reason": null,
+        "model_calls": 1,
+        "error_code": null
+      }
+    },
+    {
+      "id": "STOP-03",
+      "title": "排着队的命令被停止整队清掉",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "来"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 3000
+              },
+              {
+                "kind": "vibration",
+                "level": 15,
+                "duration_ms": 3000
+              },
+              {
+                "kind": "suction",
+                "level": 12,
+                "duration_ms": 3000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 100,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "queue_empty": true,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "audit_contains": [
+          "button"
+        ]
+      }
+    },
+    {
+      "id": "STOP-04",
+      "title": "停完还能聊天，但模型给的设备意图不执行",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "control_owner": null,
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "你好"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "我在。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 500
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "button",
+        "model_calls": 1,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "last_command": null
+      }
+    },
+    {
+      "id": "STOP-05",
+      "title": "还没开始运行时按停止也会进 stopped",
+      "initial": {
+        "state": "connected",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "manual_resume_required": true,
+        "audit_contains": [
+          "button"
+        ]
+      }
+    },
+    {
+      "id": "RESUME-01",
+      "title": "冷却设为 0 时，手动恢复只回到 connected，不自动开始",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "stop_at": 0,
+        "control_owner": null,
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 0
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "control_owner": null,
+        "stop_reason": null,
+        "manual_resume_required": false,
+        "session_started": false,
+        "error_code": null
+      }
+    },
+    {
+      "id": "RESUME-02",
+      "title": "设备不在线时不能恢复",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "control_owner": null,
+        "device_connected": false
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "manual_resume_required": true,
+        "error_code": "device_not_connected"
+      }
+    },
+    {
+      "id": "RESUME-03",
+      "title": "停着的时候直接开始会被拒",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "control_owner": null,
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.start",
+            "payload": {
+              "controller": "ai"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "session_started": false,
+        "error_code": "must_resume_first"
+      }
+    },
+    {
+      "id": "RESUME-04",
+      "title": "配置了冷却参数，恢复也只回 connected（冷却不再生效）",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "session_cap",
+        "control_owner": null,
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        },
+        {
+          "advance_ms": 59999,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 1,
+          "event": "timer.cooldown_end"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 1,
+          "expect": {
+            "state": "connected",
+            "control_owner": null,
+            "stop_reason": null,
+            "session_started": false
+          }
+        },
+        {
+          "after_step": 2,
+          "expect": {
+            "state": "connected"
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "stop_reason": null,
+        "session_started": false,
+        "error_code": null
+      }
+    },
+    {
+      "id": "CAP-01",
+      "title": "session_cap 到点事件触发自动停机并需手动恢复",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 1200000,
+          "event": "timer.session_cap"
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "session_cap",
+        "manual_resume_required": true,
+        "model_calls": 0,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "queue_empty": true,
+        "audit_contains": ["session_cap"]
+      }
+    },
+    {
+      "id": "WD-01",
+      "title": "心跳超时：看门狗归零并进 stopped",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 2000,
+          "event": "watchdog.timeout"
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "watchdog",
+        "manual_resume_required": true,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "queue_empty": true,
+        "audit_contains": [
+          "watchdog"
+        ]
+      }
+    },
+    {
+      "id": "LOST-01",
+      "title": "运行中界面断开不再停止设备",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "ui.disconnected"
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "stop_reason": null,
+        "queue_empty": true
+      }
+    },
+    {
+      "id": "LOST-02",
+      "title": "运行中设备掉线：按 device_lost 停",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "device.disconnected"
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "stop_reason": "device_lost",
+        "manual_resume_required": true,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "queue_empty": true,
+        "audit_contains": [
+          "device_lost"
+        ]
+      }
+    },
+    {
+      "id": "LOST-03",
+      "title": "没在运行时界面断开不改变状态",
+      "initial": {
+        "state": "connected",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "ui.disconnected"
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "stop_reason": null,
+        "session_started": false
+      }
+    },
+    {
+      "id": "CTRL-01",
+      "title": "手动接管后 AI 的设备意图不执行，聊天照常",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "control.set",
+            "payload": {
+              "owner": "manual"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "你好"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "你好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 500
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "manual",
+        "model_calls": 1,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "last_command": null
+      }
+    },
+    {
+      "id": "CTRL-02",
+      "title": "AI 控制时手动命令被拒",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "manual.command",
+            "payload": {
+              "kind": "vibration",
+              "level": 10,
+              "duration_ms": 500
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "error_code": "not_manual_control",
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "last_command": null
+      }
+    },
+    {
+      "id": "CTRL-03",
+      "title": "手动还给 AI：清掉手动没发完的命令，正在执行那条不受影响",
+      "initial": {
+        "state": "active",
+        "control_owner": "manual",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "manual.command",
+            "payload": {
+              "kind": "vibration",
+              "level": 10,
+              "duration_ms": 1000
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "manual.command",
+            "payload": {
+              "kind": "vibration",
+              "level": 15,
+              "duration_ms": 1000
+            }
+          }
+        },
+        {
+          "advance_ms": 100,
+          "event": "message",
+          "message": {
+            "type": "control.set",
+            "payload": {
+              "owner": "ai"
+            }
+          }
+        },
+        {
+          "advance_ms": 600,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 3,
+          "expect": {
+            "control_owner": "ai",
+            "queue_empty": true,
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "queue_empty": true,
+        "device_levels": {
+          "vibration": 10,
+          "suction": 0
+        },
+        "last_command": {
+          "kind": "vibration",
+          "level": 10,
+          "duration_ms": 1000
+        },
+        "error_code": null
+      }
+    },
+    {
+      "id": "QUEUE-01",
+      "title": "两条同种命令至少隔 700 毫秒；到点按顺序发",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "来"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 15,
+                "duration_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "model_calls": 1,
+        "device_levels": {
+          "vibration": 15,
+          "suction": 0
+        },
+        "last_command": {
+          "kind": "vibration",
+          "level": 15,
+          "duration_ms": 1000
+        },
+        "queue_empty": true
+      }
+    },
+    {
+      "id": "INTENT-03",
+      "title": "同回合混合意图：只丢不支持的，合法意图与回话照常",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "试试"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "试试。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 500
+              },
+              {
+                "kind": "rotation",
+                "level": 10,
+                "duration_ms": 500
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "model_calls": 1,
+        "error_code": "unsupported_capability",
+        "device_levels": {
+          "vibration": 10,
+          "suction": 0
+        },
+        "last_command": {
+          "kind": "vibration",
+          "level": 10,
+          "duration_ms": 500
+        }
+      }
+    },
+    {
+      "id": "QUEUE-02",
+      "title": "待发队列满 8 条（不含正在执行的）：新命令逐条被拒",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "一"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "二"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 11,
+                "duration_ms": 500
+              },
+              {
+                "kind": "vibration",
+                "level": 12,
+                "duration_ms": 500
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 11,
+          "expect": {
+            "queue_empty": false,
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            },
+            "last_command": {
+              "kind": "vibration",
+              "level": 10,
+              "duration_ms": 1000
+            }
+          }
+        },
+        {
+          "after_step": 12,
+          "expect": {
+            "queue_empty": true,
+            "device_levels": {
+              "vibration": 11,
+              "suction": 0
+            },
+            "last_command": {
+              "kind": "vibration",
+              "level": 11,
+              "duration_ms": 500
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "model_calls": 2,
+        "error_code": "queue_full",
+        "queue_empty": true,
+        "device_levels": {
+          "vibration": 11,
+          "suction": 0
+        },
+        "last_command": {
+          "kind": "vibration",
+          "level": 11,
+          "duration_ms": 500
+        }
+      }
+    },
+    {
+      "id": "QUEUE-03",
+      "title": "不同种类共用同一把 700 毫秒节拍；首条立即下发",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "来"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "suction",
+                "level": 12,
+                "duration_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 699,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 1,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 2,
+          "expect": {
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            },
+            "queue_empty": false
+          }
+        },
+        {
+          "after_step": 3,
+          "expect": {
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            },
+            "queue_empty": false
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "model_calls": 1,
+        "device_levels": {
+          "vibration": 10,
+          "suction": 12
+        },
+        "last_command": {
+          "kind": "suction",
+          "level": 12,
+          "duration_ms": 1000
+        },
+        "queue_empty": true
+      }
+    },
+    {
+      "id": "DUR-01",
+      "title": "命令 duration 到期自动归零",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "来"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 3000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 3000,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 2,
+          "expect": {
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "model_calls": 1,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "last_command": {
+          "kind": "vibration",
+          "level": 10,
+          "duration_ms": 3000
+        }
+      }
+    },
+    {
+      "id": "LOST-04",
+      "title": "connected 时设备掉线回 idle，不是 stopped",
+      "initial": {
+        "state": "connected",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "device.disconnected"
+        }
+      ],
+      "expect": {
+        "state": "idle",
+        "control_owner": null,
+        "stop_reason": null,
+        "session_started": false
+      }
+    },
+    {
+      "id": "LOST-05",
+      "title": "恢复后设备掉线：从 connected 回 idle（不是 stopped）",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "control_owner": null,
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "device.disconnected"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 1,
+          "expect": {
+            "state": "connected"
+          }
+        }
+      ],
+      "expect": {
+        "state": "idle",
+        "control_owner": null,
+        "stop_reason": null,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        }
+      }
+    },
+    {
+      "id": "WORD-01",
+      "title": "模型返回已废弃的 stop_device 字段：整条不执行，设备不停",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "不要这样"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好，我停下。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 500
+              }
+            ],
+            "stop_device": true
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "stop_reason": null,
+        "model_calls": 1,
+        "error_code": "invalid_model_output",
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "queue_empty": true
+      }
+    },
+    {
+      "id": "WORD-02",
+      "title": "普通聊天文本不触发停止，模型正常回复时保持运行",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "我其实有点不要"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "嗯。",
+            "device_intents": []
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "stop_reason": null,
+        "model_calls": 1,
+        "error_code": null
+      }
+    },
+    {
+      "id": "STOP-06",
+      "title": "停止幂等：已经 stopped 再按一次，reason 不变，仍写审计",
+      "initial": {
+        "state": "stopped",
+            "stop_reason": "watchdog",
+        "control_owner": null,
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+            "stop_reason": "watchdog",
+        "manual_resume_required": true,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "audit_contains": [
+          "button"
+        ]
+      }
+    },
+    {
+      "id": "STOP-07",
+      "title": "idle 时按停止也进 stopped",
+      "initial": {
+        "state": "idle",
+        "device_connected": false
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "button",
+        "manual_resume_required": true,
+        "audit_contains": [
+          "button"
+        ]
+      }
+    },
+    {
+      "id": "STOP-08",
+      "title": "旧热键停止事件不再停止设备",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "stop.hotkey"
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "stop_reason": null,
+        "model_calls": 0,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "queue_empty": true
+      }
+    },
+    {
+      "id": "CTRL-04",
+      "title": "非 active 时 control.set 返回 not_active",
+      "initial": {
+        "state": "connected",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "control.set",
+            "payload": {
+              "owner": "manual"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "control_owner": null,
+        "error_code": "not_active"
+      }
+    },
+    {
+      "id": "RESUME-05",
+      "title": "active 时 resume 返回 not_stopped",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "stop_reason": null,
+        "session_started": true,
+        "error_code": "not_stopped"
+      }
+    },
+    {
+      "id": "START-03",
+      "title": "手动开始：controller=manual 时控制权直接是 manual",
+      "initial": {
+        "state": "connected",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.start",
+            "payload": {
+              "controller": "manual"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "manual",
+        "session_started": true,
+        "error_code": null
+      }
+    },
+    {
+      "id": "START-04",
+      "title": "active 时 start 返回 invalid_state",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.start",
+            "payload": {
+              "controller": "ai"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "session_started": true,
+        "error_code": "invalid_state"
+      }
+    },
+    {
+      "id": "START-05",
+      "title": "cooldown 时 start 返回 invalid_state",
+      "initial": {
+        "state": "cooldown",
+        "control_owner": null,
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.start",
+            "payload": {
+              "controller": "ai"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "cooldown",
+        "session_started": false,
+        "error_code": "invalid_state"
+      }
+    },
+    {
+      "id": "START-06",
+      "title": "stopped 且设备离线时，start 先报设备不在线",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "control_owner": null,
+        "device_connected": false
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.start",
+            "payload": {
+              "controller": "ai"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "session_started": false,
+        "error_code": "device_not_connected"
+      }
+    },
+    {
+      "id": "RESUME-06",
+      "title": "cooldown 时 resume 返回 not_stopped",
+      "initial": {
+        "state": "cooldown",
+        "control_owner": null,
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        }
+      ],
+      "expect": {
+        "state": "cooldown",
+        "session_started": false,
+        "error_code": "not_stopped"
+      }
+    },
+    {
+      "id": "RESUME-07",
+      "title": "恢复直接回 connected，不再等默认冷却",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "session_cap",
+        "control_owner": null,
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        },
+        {
+          "advance_ms": 1199999,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 1,
+          "event": "timer.cooldown_end"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 1,
+          "expect": {
+            "state": "connected",
+            "control_owner": null,
+            "session_started": false
+          }
+        },
+        {
+          "after_step": 2,
+          "expect": {
+            "state": "connected"
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "stop_reason": null,
+        "session_started": false,
+        "error_code": null
+      }
+    },
+    {
+      "id": "TICK-01",
+      "title": "时钟跳跃后每次 tick 只发一条待发命令，逾期不追补",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "来"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "suction",
+                "level": 12,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 9,
+                "duration_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 5000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 699,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 1,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 3,
+          "expect": {
+            "device_levels": {
+              "vibration": 0,
+              "suction": 12
+            },
+            "last_command": {
+              "kind": "suction",
+              "level": 12,
+              "duration_ms": 1000
+            },
+            "queue_empty": false
+          }
+        },
+        {
+          "after_step": 4,
+          "expect": {
+            "device_levels": {
+              "vibration": 0,
+              "suction": 12
+            },
+            "last_command": {
+              "kind": "suction",
+              "level": 12,
+              "duration_ms": 1000
+            },
+            "queue_empty": false
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "device_levels": {
+          "vibration": 9,
+          "suction": 12
+        },
+        "last_command": {
+          "kind": "vibration",
+          "level": 9,
+          "duration_ms": 1000
+        },
+        "queue_empty": true,
+        "error_code": null
+      }
+    },
+    {
+      "id": "RECON-01",
+      "title": "离线停止后设备重连不绕过手动恢复",
+      "initial": {
+        "state": "idle",
+        "control_owner": null,
+        "device_connected": false,
+        "caps": {
+          "cooldown_ms": 0
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "device.connected"
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 1,
+          "expect": {
+            "state": "stopped",
+            "stop_reason": "button"
+          }
+        },
+        {
+          "after_step": 2,
+          "expect": {
+            "state": "stopped",
+            "stop_reason": "button",
+            "manual_resume_required": true,
+            "session_started": false
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "control_owner": null,
+        "stop_reason": null,
+        "manual_resume_required": false,
+        "session_started": false,
+        "error_code": null
+      }
+    },
+    {
+      "id": "RESUME-08",
+      "title": "cooldown 且设备离线时 resume 优先返回 device_not_connected",
+      "initial": {
+        "state": "cooldown",
+        "control_owner": null,
+        "device_connected": false,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        }
+      ],
+      "expect": {
+        "state": "cooldown",
+        "session_started": false,
+        "error_code": "device_not_connected"
+      }
+    },
+    {
+      "id": "CTRL-05",
+      "title": "control.set 成同一 owner 是 no-op，不清待发队列",
+      "initial": {
+        "state": "active",
+        "control_owner": "manual",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "manual.command",
+            "payload": {
+              "kind": "vibration",
+              "level": 10,
+              "duration_ms": 1000
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "manual.command",
+            "payload": {
+              "kind": "vibration",
+              "level": 15,
+              "duration_ms": 1000
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "control.set",
+            "payload": {
+              "owner": "manual"
+            }
+          }
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "manual",
+        "error_code": null,
+        "device_levels": {
+          "vibration": 15,
+          "suction": 0
+        },
+        "last_command": {
+          "kind": "vibration",
+          "level": 15,
+          "duration_ms": 1000
+        },
+        "queue_empty": true
+      }
+    },
+    {
+      "id": "COOL-01",
+      "title": "旧冷却参数不生效：停一段时间后恢复直接回 connected",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "control_owner": null,
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 40000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        },
+        {
+          "advance_ms": 19999,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 1,
+          "event": "timer.cooldown_end"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 2,
+          "expect": {
+            "state": "connected",
+            "control_owner": null,
+            "session_started": false,
+            "error_code": null
+          }
+        },
+        {
+          "after_step": 3,
+          "expect": {
+            "state": "connected"
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "stop_reason": null,
+        "manual_resume_required": false,
+        "session_started": false,
+        "error_code": null
+      }
+    },
+    {
+      "id": "DUR-02",
+      "title": "同通道新命令覆盖后，旧命令原到期时刻不得把新输出归零",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "来"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 15,
+                "duration_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 300,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 4,
+          "expect": {
+            "device_levels": {
+              "vibration": 15,
+              "suction": 0
+            },
+            "last_command": {
+              "kind": "vibration",
+              "level": 15,
+              "duration_ms": 1000
+            }
+          }
+        },
+        {
+          "after_step": 5,
+          "expect": {
+            "device_levels": {
+              "vibration": 0,
+              "suction": 0
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "queue_empty": true,
+        "error_code": null
+      }
+    },
+    {
+      "id": "CTRL-06",
+      "title": "AI→manual 接管清掉 AI 待发队列，当前命令走完自己的时长",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "来"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 15,
+                "duration_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "control.set",
+            "payload": {
+              "owner": "manual"
+            }
+          }
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 300,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 4,
+          "expect": {
+            "control_owner": "manual",
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            },
+            "last_command": {
+              "kind": "vibration",
+              "level": 10,
+              "duration_ms": 1000
+            },
+            "queue_empty": true
+          }
+        },
+        {
+          "after_step": 5,
+          "expect": {
+            "device_levels": {
+              "vibration": 0,
+              "suction": 0
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "manual",
+        "queue_empty": true,
+        "error_code": null
+      }
+    },
+    {
+      "id": "COOL-02",
+      "title": "真实停止时刻写入 stop.at：恢复不再进冷却",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 10000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        },
+        {
+          "advance_ms": 40000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        },
+        {
+          "advance_ms": 19999,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 1,
+          "event": "timer.cooldown_end"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 2,
+          "expect": {
+            "state": "stopped",
+            "stop_reason": "button",
+            "stop_at": 10000,
+            "manual_resume_required": true
+          }
+        },
+        {
+          "after_step": 4,
+          "expect": {
+            "state": "connected",
+            "control_owner": null,
+            "session_started": false,
+            "error_code": null
+          }
+        },
+        {
+          "after_step": 5,
+          "expect": {
+            "state": "connected"
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "stop_reason": null,
+        "stop_at": null,
+        "manual_resume_required": false,
+        "session_started": false,
+        "error_code": null
+      }
+    },
+    {
+      "id": "COOL-03",
+      "title": "重复停止保留原 stop.at；恢复直接回 connected",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 10000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        },
+        {
+          "advance_ms": 20000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "stop.request",
+            "payload": {
+              "source": "button"
+            }
+          }
+        },
+        {
+          "advance_ms": 25000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        },
+        {
+          "advance_ms": 14999,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 1,
+          "event": "timer.cooldown_end"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 4,
+          "expect": {
+            "state": "stopped",
+            "stop_reason": "button",
+            "stop_at": 10000
+          }
+        },
+        {
+          "after_step": 6,
+          "expect": {
+            "state": "connected",
+            "session_started": false
+          }
+        },
+        {
+          "after_step": 7,
+          "expect": {
+            "state": "connected"
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "stop_reason": null,
+        "stop_at": null,
+        "manual_resume_required": false,
+        "session_started": false,
+        "error_code": null
+      }
+    },
+    {
+      "id": "COOL-04",
+      "title": "冷却时间已满后再恢复直接回到 connected",
+      "initial": {
+        "state": "stopped",
+        "stop_reason": "button",
+        "stop_at": 0,
+        "control_owner": null,
+        "device_connected": true,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 60000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "session.resume",
+            "payload": {}
+          }
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 1,
+          "expect": {
+            "state": "stopped",
+            "stop_at": 0
+          }
+        },
+        {
+          "after_step": 2,
+          "expect": {
+            "state": "connected",
+            "stop_reason": null,
+            "stop_at": null,
+            "manual_resume_required": false,
+            "session_started": false,
+            "error_code": null
+          }
+        }
+      ],
+      "expect": {
+        "state": "connected",
+        "stop_reason": null,
+        "stop_at": null,
+        "manual_resume_required": false,
+        "session_started": false,
+        "error_code": null
+      }
+    },
+    {
+      "id": "LEVEL0-01",
+      "title": "level=0 是普通命令：占用节拍、进入待发队列并更新 last_command",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "message",
+          "message": {
+            "type": "chat.send",
+            "payload": {
+              "text": "调低"
+            }
+          }
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "好。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              },
+              {
+                "kind": "vibration",
+                "level": 0,
+                "duration_ms": 500
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 500,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 3,
+          "expect": {
+            "device_levels": {
+              "vibration": 0,
+              "suction": 0
+            },
+            "last_command": {
+              "kind": "vibration",
+              "level": 0,
+              "duration_ms": 500
+            },
+            "queue_empty": true
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "queue_empty": true,
+        "error_code": null
+      }
+    },
+    {
+      "id": "COOL-05",
+      "title": "离线 cooldown 到点：设备仍离线则按 device_lost 进 stopped，不虚报 connected",
+      "initial": {
+        "state": "cooldown",
+        "control_owner": null,
+        "device_connected": false,
+        "caps": {
+          "cooldown_ms": 60000
+        }
+      },
+      "steps": [
+        {
+          "advance_ms": 59999,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 1,
+          "event": "timer.cooldown_end"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 1,
+          "expect": {
+            "state": "cooldown",
+            "device_levels": {
+              "vibration": 0,
+              "suction": 0
+            }
+          }
+        }
+      ],
+      "expect": {
+        "state": "stopped",
+        "control_owner": null,
+        "stop_reason": "device_lost",
+        "stop_at": 60000,
+        "manual_resume_required": true,
+        "device_levels": {
+          "vibration": 0,
+          "suction": 0
+        },
+        "session_started": false,
+        "audit_contains": [
+          "device_lost"
+        ],
+        "error_code": null
+      }
+    },
+    {
+      "id": "HOLD-01",
+      "title": "AI 持续意图（hold_ai_intents）按模式保持：未改的模式到点续发，显式改档后按新档执行",
+      "initial": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_connected": true,
+        "hold_ai_intents": true
+      },
+      "steps": [
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "先把震动开起来。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 10,
+                "duration_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 1500,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 3000,
+          "event": "timer.tick"
+        },
+        {
+          "advance_ms": 0,
+          "event": "turn.reply",
+          "payload": {
+            "reply": "我调高一点。",
+            "device_intents": [
+              {
+                "kind": "vibration",
+                "level": 15,
+                "duration_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "advance_ms": 700,
+          "event": "timer.tick"
+        }
+      ],
+      "checks": [
+        {
+          "after_step": 1,
+          "expect": {
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            }
+          }
+        },
+        {
+          "after_step": 2,
+          "expect": {
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            },
+            "queue_empty": true
+          }
+        },
+        {
+          "after_step": 3,
+          "expect": {
+            "device_levels": {
+              "vibration": 10,
+              "suction": 0
+            },
+            "queue_empty": true
+          }
+        }
+      ],
+      "expect": {
+        "state": "active",
+        "control_owner": "ai",
+        "device_levels": {
+          "vibration": 15,
+          "suction": 0
+        },
+        "queue_empty": true,
+        "error_code": null
+      }
+    }
+  ]
+}
