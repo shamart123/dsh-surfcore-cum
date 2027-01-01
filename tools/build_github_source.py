@@ -10,7 +10,7 @@ import package_hygiene
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT.parent / "chunfeng-m5-github-v1.1.7.zip"
+OUT = ROOT.parent / "chunfeng-m5-github-v1.1.8.zip"
 TOP = "chunfeng-m5"
 SOURCE_DIRS = (
     ".github",

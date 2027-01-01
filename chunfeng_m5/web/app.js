@@ -1745,6 +1745,41 @@
     );
   }
 
+  function fmtMessageTime(ts) {
+    const value = Number(ts) || 0;
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    const now = new Date();
+    const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((dayStart(now) - dayStart(date)) / 86400000);
+    if (dayDiff === 0) return hm;
+    if (dayDiff === 1) return `昨天 ${hm}`;
+    if (date.getFullYear() === now.getFullYear()) {
+      return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${hm}`;
+    }
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${hm}`;
+  }
+
+  function updateMessageTime(el, ts) {
+    const timeEl = el._msgTime;
+    if (!timeEl) return;
+    const value = Number(ts) || 0;
+    const date = value ? new Date(value) : null;
+    const valid = Boolean(value && date && !Number.isNaN(date.getTime()));
+    timeEl.hidden = !valid;
+    timeEl.textContent = valid ? fmtMessageTime(value) : "";
+    if (valid) {
+      timeEl.dateTime = date.toISOString();
+      timeEl.title = date.toLocaleString("zh-CN", { hour12: false });
+    } else {
+      timeEl.removeAttribute("datetime");
+      timeEl.removeAttribute("title");
+    }
+  }
+
   function updateMessageElement(el, msg) {
     const tag = el._msgTag;
     const label = msg.role === "assistant" ? state.persona.display_name || "大肥鱼" : "你";
@@ -1757,6 +1792,7 @@
     if (caret) {
       caret.style.display = msg.role === "assistant" && msg.streaming && !msg.final ? "inline-block" : "none";
     }
+    updateMessageTime(el, msg.at);
   }
 
   function buildMessageElement(msg) {
@@ -1781,6 +1817,12 @@
       el._msgCaret = caret;
     }
     el.appendChild(text);
+    if (msg.role === "assistant" || msg.role === "user") {
+      const timeEl = document.createElement("time");
+      timeEl.className = "msg-time";
+      el._msgTime = timeEl;
+      el.appendChild(timeEl);
+    }
     updateMessageElement(el, msg);
     return el;
   }

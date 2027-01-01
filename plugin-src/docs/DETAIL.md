@@ -35,7 +35,7 @@
 
 - 仅支持 Windows x64；仅测试 DSH Web GUI（Electron 桌面端和浏览器 Web 均走 Web 客户端入口）。
 - 入口固定打开 `http://127.0.0.1:8765/`；插件配置中的 `port` 只建议开发时用环境变量 `CHUNFENG_PORT` 调试，此时侧边栏入口不会自动改端口。
-- 尚未发布 npm 包或自定义插件市场索引；当前通过 `dsh-chunfeng-1.1.7.zip` 解压后的本地目录，经 `plugin_manager install_bundle` 以本地链接方式安装。
+- 尚未发布 npm 包或自定义插件市场索引；当前通过 `dsh-chunfeng-1.1.8.zip` 解压后的本地目录，经 `plugin_manager install_bundle` 以本地链接方式安装。
 - 尚未做代码签名；Windows 可能对未签名分发物提示“未知发布者”。
 - 许可证/配图：代码 MIT；示例立绘 `deepseek-maid.jpg` 为 ZipZipPipe 的 CC BY-NC-SA 4.0（非商业）；正式对外发布前需按 `PRIVACY.md`、原项目 README 和第三方声明确认分发许可。
 
